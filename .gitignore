@@ -1,0 +1,20 @@
+# PlatformIO & IDE
+.pio/
+.vscode/
+*.bin
+*.elf
+
+# Local credentials — never commit
+**/secrets.h
+must-test.yaml
+
+# Slicer outputs & local CAD drafts (keep only clean .STL / .STEP in case/)
+*.gcode
+*.3mf
+*.SLDPRT
+*.sldprt
+~$*
+
+# OS files
+.DS_Store
+Thumbs.db

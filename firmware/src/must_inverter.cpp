@@ -1,0 +1,282 @@
+#include "must_inverter.h"
+#include "config.h"
+
+namespace {
+constexpr uint8_t  BMS_ERR_BEFORE_BACKOFF = 5;
+constexpr uint8_t  OPTIONAL_BACKOFF       = 10;
+constexpr uint32_t BMS_STALE_TIMEOUT_MS   = 15000;
+}
+
+MustInverter::MustInverter(ModbusRtuClient& client, SettingsManager& settings)
+    : client_(client), settings_(settings) {
+    mutex_ = xSemaphoreCreateMutex();
+}
+
+void MustInverter::begin() {
+    const AppSettings cfg = settings_.get();
+    slaveId_ = cfg.slaveId;
+    if (xSemaphoreTake(mutex_, pdMS_TO_TICKS(500)) == pdTRUE) {
+        tracker_.begin(cfg.ntpServer);
+        xSemaphoreGive(mutex_);
+    }
+}
+
+void MustInverter::setPaused(bool paused) {
+    paused_.store(paused);
+}
+
+void MustInverter::resetStats() {
+    if (xSemaphoreTake(mutex_, pdMS_TO_TICKS(500)) == pdTRUE) {
+        tracker_.resetAll();
+        xSemaphoreGive(mutex_);
+    }
+}
+
+void MustInverter::pollOnce() {
+    if (paused_.load()) {
+        return;
+    }
+
+    ++pollCycle_;
+
+    uint16_t mainRegs[InverterTelemetry::MAIN_COUNT]   = {0};
+    uint16_t battRegs[InverterTelemetry::BATT_COUNT]   = {0};
+    uint16_t bmsRegs[InverterTelemetry::BMS_COUNT]     = {0};
+    uint16_t chgRegs[InverterTelemetry::CHG_COUNT]     = {0};
+    uint16_t faultRegs[InverterTelemetry::FAULT_COUNT] = {0};
+
+    uint8_t excCode = 0;
+    char rxHex[64] = {0};
+
+    ModbusError err = client_.readHoldingRegisters(
+        slaveId_,
+        InverterTelemetry::MAIN_START,
+        InverterTelemetry::MAIN_COUNT,
+        mainRegs,
+        Config::MODBUS_TIMEOUT_MS,
+        &excCode,
+        rxHex,
+        sizeof(rxHex)
+    );
+
+    ModbusError battErr  = ModbusError::Timeout;
+    ModbusError bmsErr   = ModbusError::Timeout;
+    ModbusError chgErr   = ModbusError::Timeout;
+    ModbusError faultErr = ModbusError::Timeout;
+
+    bool bmsPolled   = false;
+    bool chgPolled   = false;
+    bool faultPolled = false;
+
+    if (err == ModbusError::Ok && !paused_.load()) {
+        vTaskDelay(pdMS_TO_TICKS(50));
+
+        battErr = client_.readHoldingRegisters(
+            slaveId_,
+            InverterTelemetry::BATT_START,
+            InverterTelemetry::BATT_COUNT,
+            battRegs,
+            Config::MODBUS_TIMEOUT_MS
+        );
+
+        if (!paused_.load()) {
+            if (bmsBackoff_ == 0) {
+                vTaskDelay(pdMS_TO_TICKS(50));
+                bmsPolled = true;
+                bmsErr = client_.readHoldingRegisters(
+                    slaveId_,
+                    InverterTelemetry::BMS_START,
+                    InverterTelemetry::BMS_COUNT,
+                    bmsRegs,
+                    Config::MODBUS_TIMEOUT_MS
+                );
+                if (bmsErr == ModbusError::Ok) {
+                    bmsConsecErrors_ = 0;
+                } else if (++bmsConsecErrors_ >= BMS_ERR_BEFORE_BACKOFF) {
+                    bmsBackoff_ = OPTIONAL_BACKOFF;
+                    bmsConsecErrors_ = 0;
+                }
+            } else {
+                --bmsBackoff_;
+            }
+        }
+
+        if (!paused_.load() && (pollCycle_ == 1 || (pollCycle_ % 3) == 0)) {
+            if (chgBackoff_ == 0) {
+                vTaskDelay(pdMS_TO_TICKS(50));
+                chgPolled = true;
+                chgErr = client_.readHoldingRegisters(
+                    slaveId_,
+                    InverterTelemetry::CHG_START,
+                    InverterTelemetry::CHG_COUNT,
+                    chgRegs,
+                    Config::MODBUS_TIMEOUT_MS
+                );
+                if (chgErr != ModbusError::Ok) {
+                    chgBackoff_ = OPTIONAL_BACKOFF;
+                }
+            } else {
+                --chgBackoff_;
+            }
+        }
+
+        if (!paused_.load() && (pollCycle_ == 1 || (pollCycle_ % 3) == 1)) {
+            if (faultBackoff_ == 0) {
+                vTaskDelay(pdMS_TO_TICKS(50));
+                faultPolled = true;
+                faultErr = client_.readHoldingRegisters(
+                    slaveId_,
+                    InverterTelemetry::FAULT_START,
+                    InverterTelemetry::FAULT_COUNT,
+                    faultRegs,
+                    Config::MODBUS_TIMEOUT_MS
+                );
+                if (faultErr != ModbusError::Ok) {
+                    faultBackoff_ = OPTIONAL_BACKOFF;
+                }
+            } else {
+                --faultBackoff_;
+            }
+        }
+    }
+
+    bool needNvsSave = false;
+    DailyRecord saveToday{};
+    DailyRecord saveDays[EnergyTracker::MAX_HISTORY_DAYS];
+    uint8_t saveDaysCount = 0;
+
+    if (xSemaphoreTake(mutex_, pdMS_TO_TICKS(100)) == pdTRUE) {
+        const uint32_t nowMs = millis();
+
+        state_.lastError = err;
+        state_.lastExceptionCode = excCode;
+        strlcpy(state_.lastRxHex, rxHex, sizeof(state_.lastRxHex));
+
+        if (err == ModbusError::Ok) {
+            memcpy(state_.rawMain, mainRegs, sizeof(mainRegs));
+
+            state_.workState        = mainRegs[0];                        // 25201
+            state_.batteryVoltage   = mainRegs[4] * 0.1f;                 // 25205
+            state_.inverterVoltage  = mainRegs[5] * 0.1f;                 // 25206
+            state_.gridVoltage      = mainRegs[6] * 0.1f;                 // 25207
+            state_.busVoltage       = mainRegs[7] * 0.1f;                 // 25208
+            state_.inverterCurrent  = mainRegs[9] * 0.1f;                 // 25210
+            state_.gridCurrent      = mainRegs[10] * 0.1f;                // 25211
+            state_.inverterPowerW   = static_cast<int16_t>(mainRegs[12]); // 25213
+            state_.gridPowerW       = static_cast<int16_t>(mainRegs[13]); // 25214
+            state_.loadPowerW       = static_cast<int16_t>(mainRegs[14]); // 25215
+            state_.loadPercent      = mainRegs[15];                       // 25216
+            state_.acRadiatorTempC  = static_cast<int16_t>(mainRegs[32]); // 25233
+            state_.transformerTempC = static_cast<int16_t>(mainRegs[33]); // 25234
+            state_.dcRadiatorTempC  = static_cast<int16_t>(mainRegs[34]); // 25235
+
+            if (battErr == ModbusError::Ok) {
+                memcpy(state_.rawBatt, battRegs, sizeof(battRegs));
+                state_.batteryPowerW     = static_cast<int16_t>(battRegs[0]); // 25273
+                state_.batteryCurrentRaw = static_cast<int16_t>(battRegs[1]); // 25274
+            }
+
+            if (bmsPolled && bmsErr == ModbusError::Ok) {
+                memcpy(state_.rawBms, bmsRegs, sizeof(bmsRegs));
+                if (bmsRegs[0] <= 100) {
+                    state_.bmsSoc           = static_cast<int16_t>(bmsRegs[0]);
+                    state_.bmsSoh           = (bmsRegs[1] <= 100) ? static_cast<int16_t>(bmsRegs[1]) : -1;
+                    state_.bmsValid         = true;
+                    state_.lastBmsSuccessMs = nowMs;
+                }
+            } else if (state_.bmsValid && (nowMs - state_.lastBmsSuccessMs) > BMS_STALE_TIMEOUT_MS) {
+                state_.bmsValid = false;
+                state_.bmsSoc   = -1;
+                state_.bmsSoh   = -1;
+            }
+
+            if (chgPolled && chgErr == ModbusError::Ok) {
+                memcpy(state_.rawChg, chgRegs, sizeof(chgRegs));
+                state_.chgRadiatorTempC = static_cast<int16_t>(chgRegs[0]);
+                state_.chgExternalTempC = static_cast<int16_t>(chgRegs[1]);
+                state_.chgTempValid     = true;
+            }
+
+            if (faultPolled && faultErr == ModbusError::Ok) {
+                memcpy(state_.rawFault, faultRegs, sizeof(faultRegs));
+                state_.errorMask[0]   = faultRegs[0];
+                state_.errorMask[1]   = faultRegs[1];
+                state_.errorMask[2]   = faultRegs[2];
+                state_.warningMask[0] = faultRegs[4];
+                state_.warningMask[1] = faultRegs[5];
+                state_.faultValid     = true;
+            }
+
+            state_.valid = true;
+            state_.lastSuccessMs = nowMs;
+            state_.okCount++;
+
+            needNvsSave = tracker_.update(state_);
+            if (needNvsSave) {
+                tracker_.copyPersistData(saveToday, saveDays, saveDaysCount);
+            }
+        } else {
+            state_.errCount++;
+            if ((nowMs - state_.lastSuccessMs) > 10000) {
+                state_.valid = false;
+            }
+        }
+        xSemaphoreGive(mutex_);
+    }
+
+    if (needNvsSave && !paused_.load()) {
+        tracker_.saveToNvs(saveToday, saveDays, saveDaysCount);
+    }
+}
+
+InverterTelemetry MustInverter::getSnapshot() const {
+    InverterTelemetry copy;
+    if (xSemaphoreTake(mutex_, pdMS_TO_TICKS(100)) == pdTRUE) {
+        copy = state_;
+        xSemaphoreGive(mutex_);
+    }
+    return copy;
+}
+
+TrackerSnapshot MustInverter::getTrackerSnapshot() const {
+    const AppSettings cfg = settings_.get();
+    TrackerSnapshot copy;
+    if (xSemaphoreTake(mutex_, pdMS_TO_TICKS(100)) == pdTRUE) {
+        copy = tracker_.getSnapshot(cfg);
+        xSemaphoreGive(mutex_);
+    }
+    return copy;
+}
+
+String MustInverter::buildHistoryJson() const {
+    String out;
+    if (xSemaphoreTake(mutex_, pdMS_TO_TICKS(150)) == pdTRUE) {
+        tracker_.appendHistoryJson(out);
+        xSemaphoreGive(mutex_);
+    } else {
+        out = "{\"points\":[]}";
+    }
+    return out;
+}
+
+String MustInverter::buildStatsJson() const {
+    const AppSettings cfg = settings_.get();
+    String out;
+    if (xSemaphoreTake(mutex_, pdMS_TO_TICKS(150)) == pdTRUE) {
+        tracker_.appendStatsJson(out, cfg);
+        xSemaphoreGive(mutex_);
+    } else {
+        out = "{\"tariff_active\":false,\"days\":[]}";
+    }
+    return out;
+}
+
+String MustInverter::buildStatsCsv() const {
+    const AppSettings cfg = settings_.get();
+    String out;
+    if (xSemaphoreTake(mutex_, pdMS_TO_TICKS(150)) == pdTRUE) {
+        tracker_.appendStatsCsv(out, cfg);
+        xSemaphoreGive(mutex_);
+    }
+    return out;
+}
