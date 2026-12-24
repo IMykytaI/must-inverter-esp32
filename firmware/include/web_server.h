@@ -2,11 +2,12 @@
 #include <WebServer.h>
 #include "must_inverter.h"
 #include "settings_manager.h"
+#include "telegram_bot.h"
 
 class MonitorWebServer
 {
 public:
-    MonitorWebServer(uint16_t port, MustInverter &inverter, SettingsManager &settings);
+    MonitorWebServer(uint16_t port, MustInverter &inverter, SettingsManager &settings, TelegramBot &tgBot);
 
     void begin(bool apMode);
     void handleClient();
@@ -15,6 +16,7 @@ private:
     WebServer server_;
     MustInverter &inverter_;
     SettingsManager &settings_;
+    TelegramBot &tgBot_;
     bool apMode_ = false;
 
     bool otaAuthorized_ = false;
@@ -34,6 +36,9 @@ private:
     void handleStatsCsv();
     void handleSettingsGet();
     void handleSettingsPost();
+    void handleAwayGet();
+    void handleAwayPost();
+    void handleTelegramTest();
     void handleSystemReboot();
     void handleSystemResetStats();
     void handleSystemResetPassword();

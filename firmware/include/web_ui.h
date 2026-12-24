@@ -517,19 +517,19 @@ static const char SETTINGS_HTML[] PROGMEM = R"rawliteral(
     </section>
 
     <section class="panel">
-      <h2>🔐 Безпека (логін: admin)</h2>
-      <div class="row">
-        <label>Поточний пароль
-          <input id="current_admin_pass" type="password" maxlength="32" placeholder="Потрібен для зміни пароля">
-        </label>
-        <label>Новий пароль (мін. 4 символи)
-          <input id="admin_pass" type="password" maxlength="32" placeholder="Залишити порожнім = без змін">
-        </label>
-        <label>Новий пароль (мін. 4 символи)
-          <input id="admin_pass" type="password" maxlength="32" placeholder="Порожнє = без змін">
-        </label>
-      </div>
-    </section>
+  <h2>🔐 Безпека (логін: admin)</h2>
+  <div class="row">
+    <label>Поточний пароль
+      <input id="current_admin_pass" type="password" maxlength="32" placeholder="Потрібен для зміни пароля">
+    </label>
+    <label>Новий пароль (мін. 4 символи)
+      <input id="admin_pass" type="password" maxlength="32" placeholder="Порожнє = без змін">
+    </label>
+    <label>Повторити новий пароль
+      <input id="confirm_admin_pass" type="password" maxlength="32" placeholder="Підтвердження нового пароля">
+    </label>
+  </div>
+</section>
 
     <section class="panel">
       <h2>🔋 Батарея та тариф</h2>
@@ -573,15 +573,18 @@ static const char SETTINGS_HTML[] PROGMEM = R"rawliteral(
     </section>
 
     <section class="panel">
-      <h2>🤖 Telegram-бот (для сповіщень)</h2>
+      <h2>🤖 Telegram-бот та Away-режим</h2>
       <div class="row">
         <label class="chk">
           <input id="tg_enabled" type="checkbox"> Увімкнути сповіщення Telegram
         </label>
+        <label class="chk">
+          <input id="away_enabled" type="checkbox"> 🚪 Режим «Пішов з дому» (Away)
+        </label>
       </div>
       <div class="row">
         <label>Bot Token (від @BotFather)
-          <input id="tg_token" type="password" maxlength="64" placeholder="Залишити порожнім = без змін">
+          <input id="tg_token" type="password" maxlength="64" placeholder="Порожнє = без змін">
           <span id="tgTokHint" class="hint"></span>
         </label>
         <label>Дозволені Chat ID (через кому)
@@ -592,7 +595,7 @@ static const char SETTINGS_HTML[] PROGMEM = R"rawliteral(
         <label>Поріг заряду 1 (%)
           <input id="tg_low_soc1" type="number" min="0" max="95">
         </label>
-        <label>Поріг заряду 2 (%)
+        <label>Поріг заряду 2 (%) — критичний
           <input id="tg_low_soc2" type="number" min="0" max="95">
         </label>
         <label>Тихі години: з (год)
@@ -601,6 +604,19 @@ static const char SETTINGS_HTML[] PROGMEM = R"rawliteral(
         <label>Тихі години: до (год)
           <input id="tg_quiet_end" type="number" min="0" max="23">
         </label>
+      </div>
+      <div class="row" style="margin-top:12px;">
+        <label>Away: поріг навантаження (Вт)
+          <input id="away_max_load_w" type="number" min="50" max="10000" step="10">
+          <span class="hint">Тривога, якщо в режимі Away споживання вище цього порогу</span>
+        </label>
+        <label>Away: затримка (хв)
+          <input id="away_delay_min" type="number" min="1" max="120" step="1">
+          <span class="hint">Ігнорує короткі піки (холодильник тощо)</span>
+        </label>
+      </div>
+      <div class="actions" style="margin-top:12px;">
+        <button type="button" class="btn btn-sec" onclick="sendTgTest()">📨 Надіслати тест у Telegram</button>
       </div>
     </section>
 
@@ -655,6 +671,9 @@ async function loadSettings() {
     $('tg_low_soc2').value         = d.tg_low_soc2;
     $('tg_quiet_start').value      = d.tg_quiet_start;
     $('tg_quiet_end').value        = d.tg_quiet_end;
+    $('away_enabled').checked      = !!d.away_enabled;
+    $('away_max_load_w').value     = d.away_max_load_w;
+    $('away_delay_min').value      = d.away_delay_min;
   } catch (_) {
     setStatus('Не вдалося завантажити налаштування', 'err');
   }
@@ -663,9 +682,9 @@ async function loadSettings() {
 $('cfgForm').addEventListener('submit', async e => {
   e.preventDefault();
 
-  const curPass  = $('current_admin_pass').value;
-  const newPass  = $('admin_pass').value;
-  const confPass = $('confirm_admin_pass').value;
+  const curPass  = $('current_admin_pass')?.value ?? '';
+  const newPass  = $('admin_pass')?.value ?? '';
+  const confPass = $('confirm_admin_pass')?.value ?? '';
 
   if (newPass.length > 0 || confPass.length > 0) {
     if (!curPass) {
@@ -704,7 +723,10 @@ $('cfgForm').addEventListener('submit', async e => {
     tg_low_soc1:        numInt('tg_low_soc1', 20),
     tg_low_soc2:        numInt('tg_low_soc2', 10),
     tg_quiet_start:     numInt('tg_quiet_start', 23),
-    tg_quiet_end:       numInt('tg_quiet_end', 7)
+    tg_quiet_end:       numInt('tg_quiet_end', 7),
+    away_enabled:       $('away_enabled').checked,
+    away_max_load_w:    numInt('away_max_load_w', 450),
+    away_delay_min:     numInt('away_delay_min', 10)
   };
 
   try {
@@ -737,6 +759,21 @@ $('cfgForm').addEventListener('submit', async e => {
     $('saveBtn').disabled = false;
   }
 });
+
+async function sendTgTest() {
+  setStatus('Надсилаємо тест у Telegram...');
+  try {
+    const r = await fetch('/api/telegram/test', { method: 'POST' });
+    const d = await r.json();
+    if (r.ok && d.ok) {
+      setStatus('Тестове повідомлення поставлено в чергу — перевір Telegram (1–3 с)!', 'ok');
+    } else {
+      setStatus('Помилка: ' + (d.error || r.status), 'err');
+    }
+  } catch (_) {
+    setStatus('Помилка зʼєднання з ESP32', 'err');
+  }
+}
 
 async function sysAction(url, confirmMsg) {
   if (!confirm(confirmMsg)) return;
@@ -836,6 +873,7 @@ static const char DEV_HTML[] PROGMEM = R"rawliteral(
     <div class="kv"><span>Packets (OK / Err)</span><span id="dCnt" class="mono">--</span></div>
     <div class="kv"><span>Last RX hex</span><span id="dHex" class="mono">--</span></div>
     <div class="kv"><span>NTP / RSSI / Uptime / Heap</span><span id="dSys" class="mono">--</span></div>
+    <div class="kv"><span>Telegram (Sent / Err)</span><span id="dTg" class="mono">--</span></div>
   </section>
 
   <section class="panel">
@@ -920,10 +958,11 @@ async function fetchTelemetry() {
     $('dCnt').textContent = `${d.ok_count} / ${d.err_count} (${errPct}% err)`;
     $('dHex').textContent = d.last_rx_hex || '(empty)';
     $('dSys').textContent = `${d.time_synced ? 'NTP OK' : 'No NTP'} / ${d.rssi} dBm / ${d.uptime_s}s / ${Math.round(d.free_heap / 1024)} KB`;
-  } catch (_) {
+    $('dTg').textContent = `${d.tg_sent || 0} / ${d.tg_err || 0}` + (d.tg_last_err ? ` (${d.tg_last_err})` : '');
+    } catch (_) {
     $('connBadge').textContent = 'WEB ERR';
     $('connBadge').className = 'pill err';
-  }
+    }
 }
 
 async function loadRaw() {

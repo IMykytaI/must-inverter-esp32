@@ -1,12 +1,12 @@
 #include "web_server.h"
 #include "web_ui.h"
+#include "web_ui_stats.h"
 #include <ArduinoJson.h>
 #include <Update.h>
 #include <WiFi.h>
-#include "web_ui_stats.h"
 
-MonitorWebServer::MonitorWebServer(uint16_t port, MustInverter &inverter, SettingsManager &settings)
-    : server_(port), inverter_(inverter), settings_(settings) {}
+MonitorWebServer::MonitorWebServer(uint16_t port, MustInverter &inverter, SettingsManager &settings, TelegramBot &tgBot)
+    : server_(port), inverter_(inverter), settings_(settings), tgBot_(tgBot) {}
 
 bool MonitorWebServer::requireAdmin()
 {
@@ -29,7 +29,6 @@ void MonitorWebServer::begin(bool apMode)
                { handleDevPage(); });
     server_.on("/settings", HTTP_GET, [this]()
                { handleSettingsPage(); });
-
     server_.on("/stats", HTTP_GET, [this]()
                { handleStatsPage(); });
 
@@ -48,6 +47,13 @@ void MonitorWebServer::begin(bool apMode)
                { handleSettingsGet(); });
     server_.on("/api/settings", HTTP_POST, [this]()
                { handleSettingsPost(); });
+    server_.on("/api/away", HTTP_GET, [this]()
+               { handleAwayGet(); });
+    server_.on("/api/away", HTTP_POST, [this]()
+               { handleAwayPost(); });
+    server_.on("/api/telegram/test", HTTP_POST, [this]()
+               { handleTelegramTest(); });
+
     server_.on("/api/system/reboot", HTTP_POST, [this]()
                { handleSystemReboot(); });
     server_.on("/api/system/reset-stats", HTTP_POST, [this]()
@@ -102,6 +108,11 @@ void MonitorWebServer::handleSettingsPage()
     server_.send_P(200, "text/html; charset=utf-8", SETTINGS_HTML);
 }
 
+void MonitorWebServer::handleStatsPage()
+{
+    server_.send_P(200, "text/html; charset=utf-8", STATS_HTML);
+}
+
 void MonitorWebServer::handleSettingsGet()
 {
     if (!requireAdmin())
@@ -126,6 +137,9 @@ void MonitorWebServer::handleSettingsGet()
     doc["tg_low_soc2"] = cfg.tgLowSoc2;
     doc["tg_quiet_start"] = cfg.tgQuietStart;
     doc["tg_quiet_end"] = cfg.tgQuietEnd;
+    doc["away_enabled"] = cfg.awayEnabled;
+    doc["away_max_load_w"] = cfg.awayMaxLoadW;
+    doc["away_delay_min"] = cfg.awayDelayMin;
 
     String out;
     serializeJson(doc, out);
@@ -165,7 +179,6 @@ void MonitorWebServer::handleSettingsPost()
         strlcpy(next.wifiPass, newWifiPass, sizeof(next.wifiPass));
     }
 
-    // Password change requires verifying the current password to prevent accidental lockout
     const char *curAdminPass = doc["current_admin_pass"] | "";
     const char *newAdminPass = doc["admin_pass"] | "";
     const char *confAdminPass = doc["confirm_admin_pass"] | "";
@@ -261,6 +274,13 @@ void MonitorWebServer::handleSettingsPost()
     if (doc["tg_quiet_end"].is<int>())
         next.tgQuietEnd = static_cast<uint8_t>(doc["tg_quiet_end"].as<int>());
 
+    if (doc["away_enabled"].is<bool>())
+        next.awayEnabled = doc["away_enabled"].as<bool>();
+    if (doc["away_max_load_w"].is<int>())
+        next.awayMaxLoadW = static_cast<uint16_t>(doc["away_max_load_w"].as<int>());
+    if (doc["away_delay_min"].is<int>())
+        next.awayDelayMin = static_cast<uint8_t>(doc["away_delay_min"].as<int>());
+
     if (!settings_.save(next))
     {
         server_.send(500, "application/json", "{\"ok\":false,\"error\":\"NVS write failed\"}");
@@ -280,6 +300,67 @@ void MonitorWebServer::handleSettingsPost()
         delay(400);
         ESP.restart();
     }
+}
+
+void MonitorWebServer::handleAwayGet()
+{
+    const AppSettings cfg = settings_.get();
+    JsonDocument doc;
+    doc["away_enabled"] = cfg.awayEnabled;
+    doc["away_max_load_w"] = cfg.awayMaxLoadW;
+    doc["away_delay_min"] = cfg.awayDelayMin;
+    String out;
+    serializeJson(doc, out);
+    server_.send(200, "application/json", out);
+}
+
+void MonitorWebServer::handleAwayPost()
+{
+    if (!requireAdmin())
+        return;
+
+    const AppSettings cur = settings_.get();
+    bool targetState = cur.awayEnabled;
+    uint16_t targetW = 0;
+
+    if (server_.hasArg("toggle"))
+    {
+        targetState = !cur.awayEnabled;
+    }
+    else if (server_.hasArg("enabled"))
+    {
+        const String v = server_.arg("enabled");
+        targetState = (v == "1" || v == "true" || v == "on");
+    }
+    else if (server_.hasArg("plain") && server_.arg("plain").length() > 0)
+    {
+        JsonDocument doc;
+        if (deserializeJson(doc, server_.arg("plain")) == DeserializationError::Ok)
+        {
+            if (doc["enabled"].is<bool>())
+                targetState = doc["enabled"].as<bool>();
+            if (doc["max_load_w"].is<int>())
+                targetW = static_cast<uint16_t>(doc["max_load_w"].as<int>());
+        }
+    }
+
+    settings_.setAway(targetState, targetW);
+    handleAwayGet();
+}
+
+void MonitorWebServer::handleTelegramTest()
+{
+    if (!requireAdmin())
+        return;
+
+    const AppSettings cfg = settings_.get();
+    if (cfg.tgToken[0] == '\0' || cfg.tgChatIds[0] == '\0')
+    {
+        server_.send(400, "application/json", "{\"ok\":false,\"error\":\"Спочатку збережіть Bot Token і Chat ID\"}");
+        return;
+    }
+    tgBot_.requestTestMessage();
+    server_.send(200, "application/json", "{\"ok\":true}");
 }
 
 void MonitorWebServer::handleSystemReboot()
@@ -348,6 +429,7 @@ void MonitorWebServer::handleOtaUpload()
         }
 
         inverter_.setPaused(true);
+        tgBot_.setPaused(true);
 
         size_t expectedSize = UPDATE_SIZE_UNKNOWN;
         if (server_.hasArg("size"))
@@ -364,6 +446,7 @@ void MonitorWebServer::handleOtaUpload()
         {
             otaError_ = Update.errorString();
             inverter_.setPaused(false);
+            tgBot_.setPaused(false);
         }
     }
     else if (upload.status == UPLOAD_FILE_WRITE)
@@ -393,6 +476,7 @@ void MonitorWebServer::handleOtaUpload()
         {
             otaError_ = Update.errorString();
             inverter_.setPaused(false);
+            tgBot_.setPaused(false);
         }
     }
     else if (upload.status == UPLOAD_FILE_ABORTED)
@@ -404,6 +488,7 @@ void MonitorWebServer::handleOtaUpload()
         otaSuccess_ = false;
         otaError_ = "Upload aborted";
         inverter_.setPaused(false);
+        tgBot_.setPaused(false);
     }
 }
 
@@ -425,6 +510,7 @@ void MonitorWebServer::handleOtaComplete()
     else
     {
         inverter_.setPaused(false);
+        tgBot_.setPaused(false);
         String msg = otaError_.isEmpty() ? "No firmware file received" : otaError_;
         server_.send(500, "text/plain", "Update Failed: " + msg);
     }
@@ -434,6 +520,8 @@ void MonitorWebServer::handleTelemetry()
 {
     const InverterTelemetry t = inverter_.getSnapshot();
     const TrackerSnapshot s = inverter_.getTrackerSnapshot();
+    const AppSettings cfg = settings_.get();
+    const TelegramStatus tg = tgBot_.getStatus();
 
     const uint16_t gridVa = (InverterTelemetry::MAIN_COUNT > 17) ? t.rawMain[17] : 0;
     const uint16_t loadVa = (InverterTelemetry::MAIN_COUNT > 18) ? t.rawMain[18] : 0;
@@ -488,6 +576,11 @@ void MonitorWebServer::handleTelemetry()
     doc["time_synced"] = s.timeSynced;
     doc["est_min"] = s.estMinutes;
     doc["est_dir"] = s.estDirection;
+
+    doc["away_enabled"] = cfg.awayEnabled;
+    doc["tg_sent"] = tg.sentCount;
+    doc["tg_err"] = tg.errCount;
+    doc["tg_last_err"] = tg.lastError;
 
     doc["ok_count"] = t.okCount;
     doc["err_count"] = t.errCount;
@@ -556,8 +649,4 @@ void MonitorWebServer::handleStatsCsv()
 {
     server_.sendHeader("Content-Disposition", "attachment; filename=\"must-energy-stats.csv\"");
     server_.send(200, "text/csv; charset=utf-8", inverter_.buildStatsCsv());
-}
-void MonitorWebServer::handleStatsPage()
-{
-    server_.send_P(200, "text/html; charset=utf-8", STATS_HTML);
 }
