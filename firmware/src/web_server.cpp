@@ -3,6 +3,7 @@
 #include <ArduinoJson.h>
 #include <Update.h>
 #include <WiFi.h>
+#include "web_ui_stats.h"
 
 MonitorWebServer::MonitorWebServer(uint16_t port, MustInverter &inverter, SettingsManager &settings)
     : server_(port), inverter_(inverter), settings_(settings) {}
@@ -28,6 +29,9 @@ void MonitorWebServer::begin(bool apMode)
                { handleDevPage(); });
     server_.on("/settings", HTTP_GET, [this]()
                { handleSettingsPage(); });
+
+    server_.on("/stats", HTTP_GET, [this]()
+               { handleStatsPage(); });
 
     server_.on("/api/telemetry", HTTP_GET, [this]()
                { handleTelemetry(); });
@@ -552,4 +556,8 @@ void MonitorWebServer::handleStatsCsv()
 {
     server_.sendHeader("Content-Disposition", "attachment; filename=\"must-energy-stats.csv\"");
     server_.send(200, "text/csv; charset=utf-8", inverter_.buildStatsCsv());
+}
+void MonitorWebServer::handleStatsPage()
+{
+    server_.send_P(200, "text/html; charset=utf-8", STATS_HTML);
 }

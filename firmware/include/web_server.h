@@ -26,6 +26,7 @@ private:
     void handleRoot();
     void handleDevPage();
     void handleSettingsPage();
+    void handleStatsPage();
     void handleTelemetry();
     void handleRaw();
     void handleHistory();

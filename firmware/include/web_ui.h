@@ -61,6 +61,7 @@ static const char INDEX_HTML[] PROGMEM = R"rawliteral(
     </div>
     <div class="nav">
       <span id="modePill" class="pill">Завантаження...</span>
+      <a href="/stats" class="pill link">📊 Статистика</a>
       <a href="/settings" class="pill link">⚙ Налаштування</a>
       <a href="/dev" class="pill link">Dev</a>
       <a href="/update" class="pill link">OTA</a>
@@ -485,6 +486,7 @@ static const char SETTINGS_HTML[] PROGMEM = R"rawliteral(
     <h1>⚙ Налаштування</h1>
     <div class="nav">
       <a href="/" class="pill">← Головна</a>
+      <a href="/stats" class="pill">📊 Статистика</a>
       <a href="/dev" class="pill">Dev</a>
       <a href="/update" class="pill">OTA</a>
     </div>
@@ -523,8 +525,8 @@ static const char SETTINGS_HTML[] PROGMEM = R"rawliteral(
         <label>Новий пароль (мін. 4 символи)
           <input id="admin_pass" type="password" maxlength="32" placeholder="Залишити порожнім = без змін">
         </label>
-        <label>Повторити новий пароль
-          <input id="confirm_admin_pass" type="password" maxlength="32" placeholder="Підтвердження нового пароля">
+        <label>Новий пароль (мін. 4 символи)
+          <input id="admin_pass" type="password" maxlength="32" placeholder="Порожнє = без змін">
         </label>
       </div>
     </section>
@@ -804,6 +806,7 @@ static const char DEV_HTML[] PROGMEM = R"rawliteral(
     <div class="nav">
       <span id="connBadge" class="pill">---</span>
       <a href="/" class="pill link">← Головна</a>
+      <a href="/stats" class="pill link">📊 Статистика</a>
       <a href="/settings" class="pill link">⚙ Налаштування</a>
       <a href="/update" class="pill link">OTA</a>
     </div>
@@ -1011,8 +1014,9 @@ static const char OTA_HTML[] PROGMEM = R"rawliteral(
 
     <div class="links">
       <a href="/">← Головна</a>
+      <a href="/stats">Статистика</a>
       <a href="/settings">Налаштування</a>
-      <a href="/dev">Dev Console →</a>
+      <a href="/dev">Dev →</a>
     </div>
   </div>
 
