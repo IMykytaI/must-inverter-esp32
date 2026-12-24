@@ -3,17 +3,18 @@
 #include "must_inverter.h"
 #include "settings_manager.h"
 
-class MonitorWebServer {
+class MonitorWebServer
+{
 public:
-    MonitorWebServer(uint16_t port, MustInverter& inverter, SettingsManager& settings);
+    MonitorWebServer(uint16_t port, MustInverter &inverter, SettingsManager &settings);
 
     void begin(bool apMode);
     void handleClient();
 
 private:
     WebServer server_;
-    MustInverter& inverter_;
-    SettingsManager& settings_;
+    MustInverter &inverter_;
+    SettingsManager &settings_;
     bool apMode_ = false;
 
     bool otaAuthorized_ = false;
@@ -34,6 +35,7 @@ private:
     void handleSettingsPost();
     void handleSystemReboot();
     void handleSystemResetStats();
+    void handleSystemResetPassword();
     void handleSystemFactoryReset();
     void handleOtaPage();
     void handleOtaUpload();
