@@ -61,6 +61,7 @@ static const char INDEX_HTML[] PROGMEM = R"rawliteral(
     </div>
     <div class="nav">
       <span id="modePill" class="pill">Завантаження...</span>
+      <a href="/stats" class="pill link">📊 Статистика</a>
       <a href="/settings" class="pill link">⚙ Налаштування</a>
       <a href="/dev" class="pill link">Dev</a>
       <a href="/update" class="pill link">OTA</a>
@@ -359,16 +360,37 @@ function drawChart() {
   });
   ctx.stroke();
 
+  // X-axis time ticks: prioritize first & last, draw middle only if it fits cleanly
   ctx.fillStyle = '#94a3b8';
-  const idxs = [0, Math.floor((n - 1) / 2), n - 1];
-  idxs.forEach((idx, k) => {
+  const makeTick = (idx, align) => {
     const ep = lastPoints[idx][0];
-    if (!ep) return;
-    const dt = new Date(ep * 1000);
-    const lbl = dt.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-    ctx.textAlign = k === 0 ? 'left' : (k === 2 ? 'right' : 'center');
-    ctx.fillText(lbl, xAt(idx), h - 6);
-  });
+    if (!ep) return null;
+    const x = xAt(idx);
+    const lbl = new Date(ep * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    const tw = ctx.measureText(lbl).width;
+    const left = align === 'left' ? x : (align === 'center' ? x - tw / 2 : x - tw);
+    return { x, lbl, align, left, right: left + tw };
+  };
+
+  const firstTick = makeTick(0, 'left');
+  const lastTick  = makeTick(n - 1, 'right');
+  const midIdx    = Math.floor((n - 1) / 2);
+  const midTick   = (n >= 3 && midIdx > 0 && midIdx < n - 1) ? makeTick(midIdx, 'center') : null;
+
+  if (firstTick) {
+    ctx.textAlign = firstTick.align;
+    ctx.fillText(firstTick.lbl, firstTick.x, h - 6);
+  }
+  if (lastTick && (!firstTick || lastTick.left >= firstTick.right + 12)) {
+    ctx.textAlign = lastTick.align;
+    ctx.fillText(lastTick.lbl, lastTick.x, h - 6);
+  }
+  if (midTick &&
+      (!firstTick || midTick.left >= firstTick.right + 12) &&
+      (!lastTick  || midTick.right <= lastTick.left - 12)) {
+    ctx.textAlign = midTick.align;
+    ctx.fillText(midTick.lbl, midTick.x, h - 6);
+  }
 }
 
 async function refreshHistory() {
@@ -433,9 +455,12 @@ static const char SETTINGS_HTML[] PROGMEM = R"rawliteral(
   .nav { display:flex; gap:8px; flex-wrap:wrap; }
   .pill { padding:5px 12px; border-radius:999px; font-size:.8rem; font-weight:600; background:var(--card); border:1px solid var(--border); color:var(--text); text-decoration:none; }
   .pill:hover { background:#334155; }
+  .banner { display:none; margin-bottom:14px; padding:11px 14px; border-radius:12px; font-size:.85rem; background:rgba(245,158,11,.14); border:1px solid rgba(245,158,11,.45); color:#fde68a; }
   .panel { background:var(--card); border:1px solid var(--border); border-radius:14px; padding:18px; margin-bottom:14px; }
   .panel h2 { font-size:.82rem; text-transform:uppercase; letter-spacing:.06em; color:var(--muted); margin-bottom:14px; }
   .row { display:grid; grid-template-columns:repeat(auto-fit,minmax(220px,1fr)); gap:12px 16px; margin-bottom:12px; }
+  .row.grid-2 { grid-template-columns:repeat(2, minmax(160px, 1fr)); }
+  @media (max-width: 520px) { .row.grid-2 { grid-template-columns:1fr; } }
   .row:last-child { margin-bottom:0; }
   label { display:flex; flex-direction:column; gap:5px; font-size:.84rem; color:#cbd5e1; }
   .hint { font-size:.75rem; color:var(--muted); }
@@ -461,14 +486,19 @@ static const char SETTINGS_HTML[] PROGMEM = R"rawliteral(
     <h1>⚙ Налаштування</h1>
     <div class="nav">
       <a href="/" class="pill">← Головна</a>
+      <a href="/stats" class="pill">📊 Статистика</a>
       <a href="/dev" class="pill">Dev</a>
       <a href="/update" class="pill">OTA</a>
     </div>
   </header>
 
+  <div id="defPassWarn" class="banner">
+    ⚠️ Зараз встановлено стандартний пароль адмінки (<code>admin</code>). Рекомендується змінити його в блоці «Безпека» нижче.
+  </div>
+
   <form id="cfgForm">
     <section class="panel">
-      <h2>🌐 Мережа та безпека</h2>
+      <h2>🌐 Мережа та час</h2>
       <div class="row">
         <label>Wi-Fi SSID
           <input id="wifi_ssid" type="text" maxlength="32" placeholder="Назва мережі">
@@ -479,15 +509,27 @@ static const char SETTINGS_HTML[] PROGMEM = R"rawliteral(
         </label>
       </div>
       <div class="row">
-        <label>Пароль адмінки / OTA (логін: admin)
-          <input id="admin_pass" type="password" maxlength="32" placeholder="Залишити порожнім = без змін">
-        </label>
         <label>NTP-сервер (час)
           <input id="ntp_server" type="text" maxlength="64" placeholder="pool.ntp.org">
           <span class="hint">Або локальний IP роутера (напр. 192.168.2.1)</span>
         </label>
       </div>
     </section>
+
+    <section class="panel">
+  <h2>🔐 Безпека (логін: admin)</h2>
+  <div class="row">
+    <label>Поточний пароль
+      <input id="current_admin_pass" type="password" maxlength="32" placeholder="Потрібен для зміни пароля">
+    </label>
+    <label>Новий пароль (мін. 4 символи)
+      <input id="admin_pass" type="password" maxlength="32" placeholder="Порожнє = без змін">
+    </label>
+    <label>Повторити новий пароль
+      <input id="confirm_admin_pass" type="password" maxlength="32" placeholder="Підтвердження нового пароля">
+    </label>
+  </div>
+</section>
 
     <section class="panel">
       <h2>🔋 Батарея та тариф</h2>
@@ -531,26 +573,29 @@ static const char SETTINGS_HTML[] PROGMEM = R"rawliteral(
     </section>
 
     <section class="panel">
-      <h2>🤖 Telegram-бот (для сповіщень)</h2>
+      <h2>🤖 Telegram-бот та Away-режим</h2>
       <div class="row">
         <label class="chk">
           <input id="tg_enabled" type="checkbox"> Увімкнути сповіщення Telegram
         </label>
+        <label class="chk">
+          <input id="away_enabled" type="checkbox"> 🚪 Режим «Пішов з дому» (Away)
+        </label>
       </div>
       <div class="row">
         <label>Bot Token (від @BotFather)
-          <input id="tg_token" type="password" maxlength="64" placeholder="Залишити порожнім = без змін">
+          <input id="tg_token" type="password" maxlength="64" placeholder="Порожнє = без змін">
           <span id="tgTokHint" class="hint"></span>
         </label>
         <label>Дозволені Chat ID (через кому)
           <input id="tg_chat_ids" type="text" maxlength="64" placeholder="123456789">
         </label>
       </div>
-      <div class="row">
+      <div class="row grid-2">
         <label>Поріг заряду 1 (%)
           <input id="tg_low_soc1" type="number" min="0" max="95">
         </label>
-        <label>Поріг заряду 2 (%)
+        <label>Поріг заряду 2 (%) — критичний
           <input id="tg_low_soc2" type="number" min="0" max="95">
         </label>
         <label>Тихі години: з (год)
@@ -559,6 +604,19 @@ static const char SETTINGS_HTML[] PROGMEM = R"rawliteral(
         <label>Тихі години: до (год)
           <input id="tg_quiet_end" type="number" min="0" max="23">
         </label>
+      </div>
+      <div class="row" style="margin-top:12px;">
+        <label>Away: поріг навантаження (Вт)
+          <input id="away_max_load_w" type="number" min="50" max="10000" step="10">
+          <span class="hint">Тривога, якщо в режимі Away споживання вище цього порогу</span>
+        </label>
+        <label>Away: затримка (хв)
+          <input id="away_delay_min" type="number" min="1" max="120" step="1">
+          <span class="hint">Ігнорує короткі піки (холодильник тощо)</span>
+        </label>
+      </div>
+      <div class="actions" style="margin-top:12px;">
+        <button type="button" class="btn btn-sec" onclick="sendTgTest()">📨 Надіслати тест у Telegram</button>
       </div>
     </section>
 
@@ -573,6 +631,7 @@ static const char SETTINGS_HTML[] PROGMEM = R"rawliteral(
     <div class="actions" style="margin-top:0;">
       <button type="button" class="btn btn-sec" onclick="sysAction('/api/system/reboot', 'Перезавантажити ESP32?')">🔄 Перезавантажити</button>
       <button type="button" class="btn btn-sec" onclick="sysAction('/api/system/reset-stats', 'Очистити всю статистику кВт·год?')">🗑️ Очистити статистику</button>
+      <button type="button" class="btn btn-sec" onclick="sysAction('/api/system/reset-password', 'Скинути пароль адмінки/OTA на стандартний (admin)?')">🔑 Скинути пароль (admin)</button>
       <button type="button" class="btn btn-danger" onclick="sysAction('/api/system/factory-reset', 'Скинути всі налаштування (Wi-Fi, паролі, тариф) до заводських?')">⚠️ Скинути налаштування</button>
     </div>
     <p class="hint" style="margin-top:10px;">Апаратне скидання: затисни кнопку BOOT на платі на 5 секунд.</p>
@@ -580,6 +639,11 @@ static const char SETTINGS_HTML[] PROGMEM = R"rawliteral(
 
 <script>
 const $ = id => document.getElementById(id);
+
+function numInt(id, fallback) {
+  const v = parseInt($(id).value, 10);
+  return Number.isNaN(v) ? fallback : v;
+}
 
 function setStatus(msg, cls = '') {
   $('status').textContent = msg;
@@ -590,22 +654,26 @@ async function loadSettings() {
   try {
     const r = await fetch('/api/settings', { cache: 'no-store' });
     const d = await r.json();
-    $('wifi_ssid').value      = d.wifi_ssid || '';
-    $('wifiPassHint').textContent = d.wifi_pass_set ? 'Пароль збережено у NVS' : 'Пароль не задано';
-    $('ntp_server').value     = d.ntp_server || 'pool.ntp.org';
-    $('batt_wh').value        = d.batt_wh;
-    $('reserve_soc').value    = d.reserve_soc;
-    $('tariff_day').value     = d.tariff_day;
-    $('tariff_night').value   = d.tariff_night;
-    $('slave_id').value       = d.slave_id;
-    $('baud_rate').value      = String(d.baud_rate);
-    $('tg_enabled').checked   = !!d.tg_enabled;
-    $('tgTokHint').textContent = d.tg_token_set ? 'Токен збережено у NVS' : 'Токен не задано';
-    $('tg_chat_ids').value    = d.tg_chat_ids || '';
-    $('tg_low_soc1').value    = d.tg_low_soc1;
-    $('tg_low_soc2').value    = d.tg_low_soc2;
-    $('tg_quiet_start').value = d.tg_quiet_start;
-    $('tg_quiet_end').value   = d.tg_quiet_end;
+    $('defPassWarn').style.display = d.is_default_pass ? 'block' : 'none';
+    $('wifi_ssid').value           = d.wifi_ssid || '';
+    $('wifiPassHint').textContent  = d.wifi_pass_set ? 'Пароль збережено у NVS' : 'Пароль не задано';
+    $('ntp_server').value          = d.ntp_server || 'pool.ntp.org';
+    $('batt_wh').value             = d.batt_wh;
+    $('reserve_soc').value         = d.reserve_soc;
+    $('tariff_day').value          = d.tariff_day;
+    $('tariff_night').value        = d.tariff_night;
+    $('slave_id').value            = d.slave_id;
+    $('baud_rate').value           = String(d.baud_rate);
+    $('tg_enabled').checked        = !!d.tg_enabled;
+    $('tgTokHint').textContent     = d.tg_token_set ? 'Токен збережено у NVS' : 'Токен не задано';
+    $('tg_chat_ids').value         = d.tg_chat_ids || '';
+    $('tg_low_soc1').value         = d.tg_low_soc1;
+    $('tg_low_soc2').value         = d.tg_low_soc2;
+    $('tg_quiet_start').value      = d.tg_quiet_start;
+    $('tg_quiet_end').value        = d.tg_quiet_end;
+    $('away_enabled').checked      = !!d.away_enabled;
+    $('away_max_load_w').value     = d.away_max_load_w;
+    $('away_delay_min').value      = d.away_delay_min;
   } catch (_) {
     setStatus('Не вдалося завантажити налаштування', 'err');
   }
@@ -613,27 +681,52 @@ async function loadSettings() {
 
 $('cfgForm').addEventListener('submit', async e => {
   e.preventDefault();
+
+  const curPass  = $('current_admin_pass')?.value ?? '';
+  const newPass  = $('admin_pass')?.value ?? '';
+  const confPass = $('confirm_admin_pass')?.value ?? '';
+
+  if (newPass.length > 0 || confPass.length > 0) {
+    if (!curPass) {
+      setStatus('Введіть поточний пароль для його зміни', 'err');
+      return;
+    }
+    if (newPass.length < 4) {
+      setStatus('Новий пароль має містити мінімум 4 символи', 'err');
+      return;
+    }
+    if (newPass !== confPass) {
+      setStatus('Нові паролі не збігаються', 'err');
+      return;
+    }
+  }
+
   $('saveBtn').disabled = true;
   setStatus('Збереження...');
 
   const payload = {
-    wifi_ssid:      $('wifi_ssid').value.trim(),
-    wifi_pass:      $('wifi_pass').value,
-    admin_pass:     $('admin_pass').value,
-    ntp_server:     $('ntp_server').value.trim(),
-    batt_wh:        parseInt($('batt_wh').value, 10) || 5120,
-    reserve_soc:    parseInt($('reserve_soc').value, 10) || 0,
-    tariff_day:     parseFloat($('tariff_day').value) || 0,
-    tariff_night:   parseFloat($('tariff_night').value) || 0,
-    slave_id:       parseInt($('slave_id').value, 10) || 4,
-    baud_rate:      parseInt($('baud_rate').value, 10) || 19200,
-    tg_enabled:     $('tg_enabled').checked,
-    tg_token:       $('tg_token').value.trim(),
-    tg_chat_ids:    $('tg_chat_ids').value.trim(),
-    tg_low_soc1:    parseInt($('tg_low_soc1').value, 10) || 20,
-    tg_low_soc2:    parseInt($('tg_low_soc2').value, 10) || 10,
-    tg_quiet_start: parseInt($('tg_quiet_start').value, 10) || 0,
-    tg_quiet_end:   parseInt($('tg_quiet_end').value, 10) || 0
+    wifi_ssid:          $('wifi_ssid').value.trim(),
+    wifi_pass:          $('wifi_pass').value,
+    current_admin_pass: curPass,
+    admin_pass:         newPass,
+    confirm_admin_pass: confPass,
+    ntp_server:         $('ntp_server').value.trim(),
+    batt_wh:            numInt('batt_wh', 5120),
+    reserve_soc:        numInt('reserve_soc', 10),
+    tariff_day:         parseFloat($('tariff_day').value) || 0,
+    tariff_night:       parseFloat($('tariff_night').value) || 0,
+    slave_id:           numInt('slave_id', 4),
+    baud_rate:          numInt('baud_rate', 19200),
+    tg_enabled:         $('tg_enabled').checked,
+    tg_token:           $('tg_token').value.trim(),
+    tg_chat_ids:        $('tg_chat_ids').value.trim(),
+    tg_low_soc1:        numInt('tg_low_soc1', 20),
+    tg_low_soc2:        numInt('tg_low_soc2', 10),
+    tg_quiet_start:     numInt('tg_quiet_start', 23),
+    tg_quiet_end:       numInt('tg_quiet_end', 7),
+    away_enabled:       $('away_enabled').checked,
+    away_max_load_w:    numInt('away_max_load_w', 450),
+    away_delay_min:     numInt('away_delay_min', 10)
   };
 
   try {
@@ -648,9 +741,14 @@ $('cfgForm').addEventListener('submit', async e => {
     } else if (d.reboot) {
       setStatus('Збережено! Перезавантаження ESP32 для застосування мережі/Modbus...', 'ok');
       setTimeout(() => { location.href = '/'; }, 4000);
+    } else if (d.pass_changed) {
+      setStatus('Пароль змінено! Оновлюємо сторінку для повторного входу...', 'ok');
+      setTimeout(() => { location.reload(); }, 1500);
     } else {
       $('wifi_pass').value = '';
+      $('current_admin_pass').value = '';
       $('admin_pass').value = '';
+      $('confirm_admin_pass').value = '';
       $('tg_token').value = '';
       setStatus('Налаштування збережено та застосовано!', 'ok');
       loadSettings();
@@ -662,14 +760,34 @@ $('cfgForm').addEventListener('submit', async e => {
   }
 });
 
+async function sendTgTest() {
+  setStatus('Надсилаємо тест у Telegram...');
+  try {
+    const r = await fetch('/api/telegram/test', { method: 'POST' });
+    const d = await r.json();
+    if (r.ok && d.ok) {
+      setStatus('Тестове повідомлення поставлено в чергу — перевір Telegram (1–3 с)!', 'ok');
+    } else {
+      setStatus('Помилка: ' + (d.error || r.status), 'err');
+    }
+  } catch (_) {
+    setStatus('Помилка зʼєднання з ESP32', 'err');
+  }
+}
+
 async function sysAction(url, confirmMsg) {
   if (!confirm(confirmMsg)) return;
   try {
     const r = await fetch(url, { method: 'POST' });
     if (r.ok) {
-      setStatus('Команду виконано.', 'ok');
-      if (url.includes('reboot') || url.includes('factory')) {
+      if (url.includes('reset-password')) {
+        setStatus('Пароль скинуто на "admin". Оновлюємо сторінку...', 'ok');
+        setTimeout(() => { location.reload(); }, 1500);
+      } else if (url.includes('reboot') || url.includes('factory')) {
+        setStatus('Перезавантаження пристрою...', 'ok');
         setTimeout(() => { location.href = '/'; }, 4000);
+      } else {
+        setStatus('Команду виконано.', 'ok');
       }
     } else {
       setStatus('Помилка виконання (' + r.status + ')', 'err');
@@ -725,6 +843,7 @@ static const char DEV_HTML[] PROGMEM = R"rawliteral(
     <div class="nav">
       <span id="connBadge" class="pill">---</span>
       <a href="/" class="pill link">← Головна</a>
+      <a href="/stats" class="pill link">📊 Статистика</a>
       <a href="/settings" class="pill link">⚙ Налаштування</a>
       <a href="/update" class="pill link">OTA</a>
     </div>
@@ -754,6 +873,7 @@ static const char DEV_HTML[] PROGMEM = R"rawliteral(
     <div class="kv"><span>Packets (OK / Err)</span><span id="dCnt" class="mono">--</span></div>
     <div class="kv"><span>Last RX hex</span><span id="dHex" class="mono">--</span></div>
     <div class="kv"><span>NTP / RSSI / Uptime / Heap</span><span id="dSys" class="mono">--</span></div>
+    <div class="kv"><span>Telegram (Sent / Err)</span><span id="dTg" class="mono">--</span></div>
   </section>
 
   <section class="panel">
@@ -838,10 +958,11 @@ async function fetchTelemetry() {
     $('dCnt').textContent = `${d.ok_count} / ${d.err_count} (${errPct}% err)`;
     $('dHex').textContent = d.last_rx_hex || '(empty)';
     $('dSys').textContent = `${d.time_synced ? 'NTP OK' : 'No NTP'} / ${d.rssi} dBm / ${d.uptime_s}s / ${Math.round(d.free_heap / 1024)} KB`;
-  } catch (_) {
+    $('dTg').textContent = `${d.tg_sent || 0} / ${d.tg_err || 0}` + (d.tg_last_err ? ` (${d.tg_last_err})` : '');
+    } catch (_) {
     $('connBadge').textContent = 'WEB ERR';
     $('connBadge').className = 'pill err';
-  }
+    }
 }
 
 async function loadRaw() {
@@ -932,8 +1053,9 @@ static const char OTA_HTML[] PROGMEM = R"rawliteral(
 
     <div class="links">
       <a href="/">← Головна</a>
+      <a href="/stats">Статистика</a>
       <a href="/settings">Налаштування</a>
-      <a href="/dev">Dev Console →</a>
+      <a href="/dev">Dev →</a>
     </div>
   </div>
 
