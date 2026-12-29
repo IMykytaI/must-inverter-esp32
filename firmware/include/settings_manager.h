@@ -3,6 +3,25 @@
 #include <freertos/FreeRTOS.h>
 #include <freertos/semphr.h>
 
+enum class AwayOverride : uint8_t
+{
+    None = 0,
+    ForceOn = 1,
+    ForceOff = 2
+};
+
+struct AwayRuntimeState
+{
+    bool         autoEnabled   = false;
+    bool         presenceKnown = false;
+    bool         presenceHome  = true;
+    uint32_t     lastSeenMs    = 0;
+    AwayOverride overrideMode  = AwayOverride::None;
+    bool         effectiveAway = false;
+    uint16_t     maxLoadW      = 450;
+    uint8_t      delayMin      = 10;
+};
+
 struct AppSettings
 {
     // Network & Security
@@ -31,6 +50,7 @@ struct AppSettings
     uint8_t tgQuietEnd = 7;
 
     bool awayEnabled = false;
+    bool awayAuto = false;       // Smart Away via router presence (/api/presence)
     uint16_t awayMaxLoadW = 450; // alert if load stays above this while away
     uint8_t awayDelayMin = 10;   // continuous duration before alerting
 };
@@ -44,12 +64,22 @@ public:
     AppSettings get() const;
     bool save(const AppSettings &next);
     bool setAway(bool enabled, uint16_t newMaxLoadW = 0);
+    void clearAwayOverride();
+    AwayRuntimeState updatePresence(bool isHome);
+    AwayRuntimeState getAwayState() const;
     void factoryReset();
 
 private:
     mutable SemaphoreHandle_t mutex_;
     AppSettings data_;
 
+    // RAM-only presence & manual VPN override (0 NVS writes)
+    bool presenceKnown_ = false;
+    bool presenceHome_ = true;
+    uint32_t lastPresenceMs_ = 0;
+    AwayOverride awayOverride_ = AwayOverride::None;
+
+    AwayRuntimeState buildAwayStateLocked() const;
     static void applyDefaults(AppSettings &cfg);
     static void sanitize(AppSettings &cfg);
 };

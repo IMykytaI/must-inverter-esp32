@@ -24,7 +24,9 @@ private:
     String otaError_;
 
     bool requireAdmin();
+    void sendGzipAsset(const char *contentType, const uint8_t *data, size_t len, const char *etag);
 
+    void handleCommonCss();
     void handleRoot();
     void handleDevPage();
     void handleSettingsPage();
@@ -38,6 +40,7 @@ private:
     void handleSettingsPost();
     void handleAwayGet();
     void handleAwayPost();
+    void handlePresencePost();
     void handleTelegramTest();
     void handleSystemReboot();
     void handleSystemResetStats();

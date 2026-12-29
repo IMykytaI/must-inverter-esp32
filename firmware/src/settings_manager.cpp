@@ -1,6 +1,7 @@
 #include "settings_manager.h"
 #include "config.h"
 #include <Preferences.h>
+#include <math.h>
 
 namespace
 {
@@ -27,37 +28,21 @@ void SettingsManager::applyDefaults(AppSettings &cfg)
 void SettingsManager::sanitize(AppSettings &cfg)
 {
     if (cfg.adminPass[0] == '\0')
-    {
         strlcpy(cfg.adminPass, "admin", sizeof(cfg.adminPass));
-    }
     if (cfg.ntpServer[0] == '\0')
-    {
         strlcpy(cfg.ntpServer, Config::DEFAULT_NTP_SERVER, sizeof(cfg.ntpServer));
-    }
     if (cfg.slaveId < 1 || cfg.slaveId > 247)
-    {
         cfg.slaveId = Config::MUST_SLAVE_ID;
-    }
     if (cfg.baudRate != 9600 && cfg.baudRate != 19200 && cfg.baudRate != 38400)
-    {
         cfg.baudRate = Config::RS485_BAUD;
-    }
     if (cfg.batteryCapacityWh < 100 || cfg.batteryCapacityWh > 60000)
-    {
         cfg.batteryCapacityWh = 5120;
-    }
     if (cfg.reserveSocPct > 50)
-    {
         cfg.reserveSocPct = 10;
-    }
     if (cfg.tariffDay < 0.0f || cfg.tariffDay > 10000.0f)
-    {
         cfg.tariffDay = 0.0f;
-    }
     if (cfg.tariffNight < 0.0f || cfg.tariffNight > 10000.0f)
-    {
         cfg.tariffNight = 0.0f;
-    }
     if (cfg.tgLowSoc1 > 95)
         cfg.tgLowSoc1 = 20;
     if (cfg.tgLowSoc2 > 95)
@@ -66,15 +51,10 @@ void SettingsManager::sanitize(AppSettings &cfg)
         cfg.tgQuietStart = 23;
     if (cfg.tgQuietEnd > 23)
         cfg.tgQuietEnd = 7;
-
     if (cfg.awayMaxLoadW < 50 || cfg.awayMaxLoadW > 10000)
-    {
         cfg.awayMaxLoadW = 450;
-    }
     if (cfg.awayDelayMin < 1 || cfg.awayDelayMin > 120)
-    {
         cfg.awayDelayMin = 10;
-    }
 }
 
 void SettingsManager::begin()
@@ -86,21 +66,13 @@ void SettingsManager::begin()
     if (prefs.begin(CFG_NAMESPACE, true))
     {
         if (prefs.isKey("wifi_ssid"))
-        {
             strlcpy(loaded.wifiSsid, prefs.getString("wifi_ssid", "").c_str(), sizeof(loaded.wifiSsid));
-        }
         if (prefs.isKey("wifi_pass"))
-        {
             strlcpy(loaded.wifiPass, prefs.getString("wifi_pass", "").c_str(), sizeof(loaded.wifiPass));
-        }
         if (prefs.isKey("adm_pass"))
-        {
             strlcpy(loaded.adminPass, prefs.getString("adm_pass", "admin").c_str(), sizeof(loaded.adminPass));
-        }
         if (prefs.isKey("ntp_srv"))
-        {
             strlcpy(loaded.ntpServer, prefs.getString("ntp_srv", Config::DEFAULT_NTP_SERVER).c_str(), sizeof(loaded.ntpServer));
-        }
 
         loaded.slaveId = prefs.getUChar("mb_id", loaded.slaveId);
         loaded.baudRate = prefs.getUInt("mb_baud", loaded.baudRate);
@@ -118,6 +90,7 @@ void SettingsManager::begin()
         loaded.tgQuietEnd = prefs.getUChar("tg_qe", loaded.tgQuietEnd);
 
         loaded.awayEnabled = prefs.getBool("away_en", loaded.awayEnabled);
+        loaded.awayAuto = prefs.getBool("away_au", loaded.awayAuto);
         loaded.awayMaxLoadW = prefs.getUShort("away_w", loaded.awayMaxLoadW);
         loaded.awayDelayMin = prefs.getUChar("away_m", loaded.awayDelayMin);
 
@@ -148,6 +121,41 @@ bool SettingsManager::save(const AppSettings &next)
 {
     AppSettings clean = next;
     sanitize(clean);
+    const AppSettings prev = get();
+
+    // Only open NVS and write keys that actually changed
+    const bool diffWifiSsid = strcmp(clean.wifiSsid, prev.wifiSsid) != 0;
+    const bool diffWifiPass = strcmp(clean.wifiPass, prev.wifiPass) != 0;
+    const bool diffAdmPass  = strcmp(clean.adminPass, prev.adminPass) != 0;
+    const bool diffNtp      = strcmp(clean.ntpServer, prev.ntpServer) != 0;
+    const bool diffSlave    = clean.slaveId != prev.slaveId;
+    const bool diffBaud     = clean.baudRate != prev.baudRate;
+    const bool diffBattWh   = clean.batteryCapacityWh != prev.batteryCapacityWh;
+    const bool diffResSoc   = clean.reserveSocPct != prev.reserveSocPct;
+    const bool diffTarDay   = fabsf(clean.tariffDay - prev.tariffDay) > 0.0001f;
+    const bool diffTarNgt   = fabsf(clean.tariffNight - prev.tariffNight) > 0.0001f;
+    const bool diffTgEn     = clean.tgEnabled != prev.tgEnabled;
+    const bool diffTgTok    = strcmp(clean.tgToken, prev.tgToken) != 0;
+    const bool diffTgCid    = strcmp(clean.tgChatIds, prev.tgChatIds) != 0;
+    const bool diffTgS1     = clean.tgLowSoc1 != prev.tgLowSoc1;
+    const bool diffTgS2     = clean.tgLowSoc2 != prev.tgLowSoc2;
+    const bool diffTgQs     = clean.tgQuietStart != prev.tgQuietStart;
+    const bool diffTgQe     = clean.tgQuietEnd != prev.tgQuietEnd;
+    const bool diffAwayEn   = clean.awayEnabled != prev.awayEnabled;
+    const bool diffAwayAu   = clean.awayAuto != prev.awayAuto;
+    const bool diffAwayW    = clean.awayMaxLoadW != prev.awayMaxLoadW;
+    const bool diffAwayM    = clean.awayDelayMin != prev.awayDelayMin;
+
+    const bool anyChange = diffWifiSsid || diffWifiPass || diffAdmPass || diffNtp ||
+                           diffSlave || diffBaud || diffBattWh || diffResSoc ||
+                           diffTarDay || diffTarNgt || diffTgEn || diffTgTok ||
+                           diffTgCid || diffTgS1 || diffTgS2 || diffTgQs || diffTgQe ||
+                           diffAwayEn || diffAwayAu || diffAwayW || diffAwayM;
+
+    if (!anyChange)
+    {
+        return true;
+    }
 
     Preferences prefs;
     if (!prefs.begin(CFG_NAMESPACE, false))
@@ -155,42 +163,103 @@ bool SettingsManager::save(const AppSettings &next)
         return false;
     }
 
-    prefs.putString("wifi_ssid", clean.wifiSsid);
-    prefs.putString("wifi_pass", clean.wifiPass);
-    prefs.putString("adm_pass", clean.adminPass);
-    prefs.putString("ntp_srv", clean.ntpServer);
-
-    prefs.putUChar("mb_id", clean.slaveId);
-    prefs.putUInt("mb_baud", clean.baudRate);
-    prefs.putUShort("batt_wh", clean.batteryCapacityWh);
-    prefs.putUChar("res_soc", clean.reserveSocPct);
-    prefs.putFloat("tar_day", clean.tariffDay);
-    prefs.putFloat("tar_ngt", clean.tariffNight);
-
-    prefs.putBool("tg_en", clean.tgEnabled);
-    prefs.putString("tg_tok", clean.tgToken);
-    prefs.putString("tg_cid", clean.tgChatIds);
-    prefs.putUChar("tg_s1", clean.tgLowSoc1);
-    prefs.putUChar("tg_s2", clean.tgLowSoc2);
-    prefs.putUChar("tg_qs", clean.tgQuietStart);
-    prefs.putUChar("tg_qe", clean.tgQuietEnd);
-
-    prefs.putBool("away_en", clean.awayEnabled);
-    prefs.putUShort("away_w", clean.awayMaxLoadW);
-    prefs.putUChar("away_m", clean.awayDelayMin);
+    if (diffWifiSsid) prefs.putString("wifi_ssid", clean.wifiSsid);
+    if (diffWifiPass) prefs.putString("wifi_pass", clean.wifiPass);
+    if (diffAdmPass)  prefs.putString("adm_pass", clean.adminPass);
+    if (diffNtp)      prefs.putString("ntp_srv", clean.ntpServer);
+    if (diffSlave)    prefs.putUChar("mb_id", clean.slaveId);
+    if (diffBaud)     prefs.putUInt("mb_baud", clean.baudRate);
+    if (diffBattWh)   prefs.putUShort("batt_wh", clean.batteryCapacityWh);
+    if (diffResSoc)   prefs.putUChar("res_soc", clean.reserveSocPct);
+    if (diffTarDay)   prefs.putFloat("tar_day", clean.tariffDay);
+    if (diffTarNgt)   prefs.putFloat("tar_ngt", clean.tariffNight);
+    if (diffTgEn)     prefs.putBool("tg_en", clean.tgEnabled);
+    if (diffTgTok)    prefs.putString("tg_tok", clean.tgToken);
+    if (diffTgCid)    prefs.putString("tg_cid", clean.tgChatIds);
+    if (diffTgS1)     prefs.putUChar("tg_s1", clean.tgLowSoc1);
+    if (diffTgS2)     prefs.putUChar("tg_s2", clean.tgLowSoc2);
+    if (diffTgQs)     prefs.putUChar("tg_qs", clean.tgQuietStart);
+    if (diffTgQe)     prefs.putUChar("tg_qe", clean.tgQuietEnd);
+    if (diffAwayEn)   prefs.putBool("away_en", clean.awayEnabled);
+    if (diffAwayAu)   prefs.putBool("away_au", clean.awayAuto);
+    if (diffAwayW)    prefs.putUShort("away_w", clean.awayMaxLoadW);
+    if (diffAwayM)    prefs.putUChar("away_m", clean.awayDelayMin);
 
     prefs.end();
 
     if (xSemaphoreTake(mutex_, pdMS_TO_TICKS(200)) == pdTRUE)
     {
+        if (!clean.awayAuto)
+        {
+            awayOverride_ = AwayOverride::None;
+        }
         data_ = clean;
         xSemaphoreGive(mutex_);
     }
     return true;
 }
 
+AwayRuntimeState SettingsManager::buildAwayStateLocked() const
+{
+    AwayRuntimeState st;
+    st.autoEnabled = data_.awayAuto;
+    st.presenceKnown = presenceKnown_;
+    st.presenceHome = presenceHome_;
+    st.lastSeenMs = lastPresenceMs_;
+    st.overrideMode = awayOverride_;
+    st.maxLoadW = data_.awayMaxLoadW;
+    st.delayMin = data_.awayDelayMin;
+
+    if (!data_.awayAuto)
+    {
+        st.effectiveAway = data_.awayEnabled;
+    }
+    else if (awayOverride_ == AwayOverride::ForceOn)
+    {
+        st.effectiveAway = true;
+    }
+    else if (awayOverride_ == AwayOverride::ForceOff)
+    {
+        st.effectiveAway = false;
+    }
+    else
+    {
+        st.effectiveAway = presenceKnown_ ? !presenceHome_ : data_.awayEnabled;
+    }
+    return st;
+}
+
 bool SettingsManager::setAway(bool enabled, uint16_t newMaxLoadW)
 {
+    bool autoMode = false;
+    bool needThresholdSave = false;
+
+    if (xSemaphoreTake(mutex_, pdMS_TO_TICKS(200)) == pdTRUE)
+    {
+        autoMode = data_.awayAuto;
+        if (autoMode)
+        {
+            // Keep manual VPN override in RAM so it auto-resets on returning home (0 flash writes)
+            awayOverride_ = enabled ? AwayOverride::ForceOn : AwayOverride::ForceOff;
+            if (newMaxLoadW >= 50 && newMaxLoadW <= 10000 && newMaxLoadW != data_.awayMaxLoadW)
+            {
+                needThresholdSave = true;
+            }
+        }
+        xSemaphoreGive(mutex_);
+    }
+
+    if (autoMode)
+    {
+        if (needThresholdSave)
+        {
+            AppSettings next = get();
+            next.awayMaxLoadW = newMaxLoadW;
+            return save(next);
+        }
+        return true;
+    }
+
     AppSettings next = get();
     next.awayEnabled = enabled;
     if (newMaxLoadW >= 50 && newMaxLoadW <= 10000)
@@ -198,6 +267,49 @@ bool SettingsManager::setAway(bool enabled, uint16_t newMaxLoadW)
         next.awayMaxLoadW = newMaxLoadW;
     }
     return save(next);
+}
+
+void SettingsManager::clearAwayOverride()
+{
+    if (xSemaphoreTake(mutex_, pdMS_TO_TICKS(200)) == pdTRUE)
+    {
+        awayOverride_ = AwayOverride::None;
+        xSemaphoreGive(mutex_);
+    }
+}
+
+AwayRuntimeState SettingsManager::updatePresence(bool isHome)
+{
+    AwayRuntimeState st;
+    if (xSemaphoreTake(mutex_, pdMS_TO_TICKS(200)) == pdTRUE)
+    {
+        lastPresenceMs_ = millis();
+        if (!presenceKnown_)
+        {
+            presenceKnown_ = true;
+            presenceHome_ = isHome;
+        }
+        else if (isHome != presenceHome_)
+        {
+            // Real arrival/departure automatically clears manual override
+            presenceHome_ = isHome;
+            awayOverride_ = AwayOverride::None;
+        }
+        st = buildAwayStateLocked();
+        xSemaphoreGive(mutex_);
+    }
+    return st;
+}
+
+AwayRuntimeState SettingsManager::getAwayState() const
+{
+    AwayRuntimeState st;
+    if (xSemaphoreTake(mutex_, pdMS_TO_TICKS(200)) == pdTRUE)
+    {
+        st = buildAwayStateLocked();
+        xSemaphoreGive(mutex_);
+    }
+    return st;
 }
 
 void SettingsManager::factoryReset()
@@ -214,6 +326,9 @@ void SettingsManager::factoryReset()
     if (xSemaphoreTake(mutex_, pdMS_TO_TICKS(200)) == pdTRUE)
     {
         data_ = defaults;
+        presenceKnown_ = false;
+        presenceHome_ = true;
+        awayOverride_ = AwayOverride::None;
         xSemaphoreGive(mutex_);
     }
 }

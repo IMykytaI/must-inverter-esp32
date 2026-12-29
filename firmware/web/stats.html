@@ -1,33 +1,16 @@
-#pragma once
-#include <pgmspace.h>
-
-static const char STATS_HTML[] PROGMEM = R"rawliteral(
 <!DOCTYPE html>
 <html lang="uk">
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Статистика MUST</title>
+<link rel="stylesheet" href="/common.css">
 <style>
-  :root {
-    --bg:#0f172a; --card:#1e293b; --border:#334155; --text:#f1f5f9;
-    --muted:#94a3b8; --ok:#22c55e; --warn:#f59e0b; --err:#ef4444;
-    --acc:#38bdf8; --night:#818cf8;
-  }
-  * { box-sizing:border-box; margin:0; padding:0; font-family:system-ui,-apple-system,sans-serif; }
-  body { background:var(--bg); color:var(--text); padding:18px 16px 32px; max-width:960px; margin:auto; }
-  header { display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:16px; }
-  h1 { font-size:1.2rem; font-weight:700; }
-  .nav { display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
-  .pill { padding:5px 12px; border-radius:999px; font-size:.8rem; font-weight:600; background:var(--card); border:1px solid var(--border); color:var(--text); text-decoration:none; }
-  .pill:hover { background:#334155; }
   .toolbar { display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:14px; }
   .seg { display:inline-flex; background:var(--card); border:1px solid var(--border); border-radius:10px; padding:3px; gap:3px; }
   .seg button { background:transparent; border:none; color:var(--muted); padding:6px 12px; border-radius:7px; font-size:.8rem; font-weight:600; cursor:pointer; transition:.15s; }
   .seg button.active { background:#334155; color:var(--text); }
   .seg button:hover:not(.active) { color:var(--text); }
-  .btn-sm { padding:7px 13px; border-radius:9px; background:#334155; color:var(--text); text-decoration:none; font-size:.8rem; font-weight:600; display:inline-flex; align-items:center; gap:6px; }
-  .btn-sm:hover { background:#475569; }
   .kpi-grid { display:grid; grid-template-columns:repeat(4, 1fr); gap:12px; margin-bottom:16px; }
   @media (max-width: 820px) { .kpi-grid { grid-template-columns:repeat(2, 1fr); } }
   @media (max-width: 480px) { .kpi-grid { grid-template-columns:1fr; } }
@@ -38,9 +21,7 @@ static const char STATS_HTML[] PROGMEM = R"rawliteral(
   .sub { font-size:.78rem; color:var(--muted); line-height:1.35; }
   .sub strong { color:#e2e8f0; font-weight:600; }
   .sub a { color:var(--acc); text-decoration:none; }
-  .panel { background:var(--card); border:1px solid var(--border); border-radius:16px; padding:16px 18px; margin-bottom:16px; position:relative; }
-  .panel-head { display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:12px; }
-  .panel-head h2 { font-size:.82rem; text-transform:uppercase; letter-spacing:.06em; color:var(--muted); }
+  .panel { position:relative; }
   .legend { display:flex; gap:14px; flex-wrap:wrap; font-size:.78rem; color:var(--muted); margin-bottom:8px; }
   .lg-dot { display:inline-block; width:9px; height:9px; border-radius:3px; margin-right:5px; vertical-align:middle; }
   .chart-wrap { position:relative; width:100%; }
@@ -54,11 +35,8 @@ static const char STATS_HTML[] PROGMEM = R"rawliteral(
   .tip-title { font-weight:700; margin-bottom:4px; color:#fff; border-bottom:1px solid #263449; padding-bottom:3px; }
   .tip-row { display:flex; justify-content:space-between; gap:12px; font-variant-numeric:tabular-nums; }
   .tip-row span:first-child { color:var(--muted); }
-  table { width:100%; border-collapse:collapse; font-size:.83rem; }
-  th, td { text-align:left; padding:7px 8px; border-bottom:1px solid #263449; white-space:nowrap; }
-  th { color:var(--muted); font-weight:600; font-size:.76rem; }
-  td.num, th.num { text-align:right; font-variant-numeric:tabular-nums; }
-  tr.today td { color:#fff; font-weight:600; background:rgba(56,189,248,.07); }
+  table { font-size:.83rem; }
+  th { font-size:.76rem; }
   tfoot tr td { border-top:1px solid #475569; border-bottom:none; font-weight:700; color:#e2e8f0; background:rgba(15,23,42,.35); }
   tfoot tr.avg td { border-top:1px solid #263449; font-weight:600; color:var(--muted); }
 </style>
@@ -252,7 +230,7 @@ function drawChart() {
   ctx.scale(dpr, dpr);
   ctx.clearRect(0, 0, w, h);
 
-  const rows = getSlice().slice().reverse(); // chronological: oldest -> today
+  const rows = getSlice().slice().reverse();
   chartSlots = [];
 
   if (!rows.length) {
@@ -287,7 +265,6 @@ function drawChart() {
     maxVal = niceMax(maxVal * 1.15, 5);
   }
 
-  // Grid lines & Y-axis labels
   ctx.strokeStyle = '#263449';
   ctx.lineWidth = 1;
   ctx.font = '11px system-ui,sans-serif';
@@ -332,12 +309,10 @@ function drawChart() {
       const gap = groupW >= 18 ? 2 : 1;
       const bw = Math.max(2, (groupW - gap * 2) / 3);
 
-      // Bar 1: Home Load
       const yLoad = yOf(r.load_kwh);
       ctx.fillStyle = '#38bdf8';
       ctx.fillRect(gx, yLoad, bw, pad.t + ph - yLoad);
 
-      // Bar 2: Grid (stacked Day + Night)
       const nightKwh = Math.min(r.grid_kwh, r.grid_night_kwh || 0);
       const dayKwh = Math.max(0, r.grid_kwh - nightKwh);
       const yNight = yOf(nightKwh);
@@ -351,7 +326,6 @@ function drawChart() {
         ctx.fillRect(gx + bw + gap, yTotalGrid, bw, yNight - yTotalGrid);
       }
 
-      // Bar 3: Battery Discharge
       const yDis = yOf(r.dis_kwh);
       ctx.fillStyle = '#f59e0b';
       ctx.fillRect(gx + (bw + gap) * 2, yDis, bw, pad.t + ph - yDis);
@@ -366,7 +340,6 @@ function drawChart() {
       ctx.fillRect(gx, y, groupW, pad.t + ph - y);
     }
 
-    // X-axis labels
     if (i % labelEvery === 0 || i === n - 1) {
       ctx.fillStyle = r.today ? '#f1f5f9' : '#94a3b8';
       ctx.textAlign = 'center';
@@ -524,4 +497,3 @@ setInterval(loadStats, 30000);
 </script>
 </body>
 </html>
-)rawliteral";

@@ -1,0 +1,446 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Інвертор MUST</title>
+<link rel="stylesheet" href="/common.css">
+<style>
+  body { max-width:900px; }
+  .title { display:flex; align-items:center; gap:10px; }
+  .dot { width:10px; height:10px; border-radius:50%; background:var(--muted); flex-shrink:0; }
+  .dot.ok { background:var(--ok); box-shadow:0 0 8px rgba(34,197,94,.6); }
+  .dot.err { background:var(--err); box-shadow:0 0 8px rgba(239,68,68,.6); }
+  .alert { display:none; margin-bottom:14px; padding:12px 14px; border-radius:12px; font-size:.88rem; font-weight:600; border:1px solid; }
+  .alert.err { background:rgba(239,68,68,.15); border-color:rgba(239,68,68,.5); color:#fecaca; }
+  .alert.warn { background:rgba(245,158,11,.15); border-color:rgba(245,158,11,.5); color:#fde68a; }
+  .grid { display:grid; grid-template-columns:repeat(2, 1fr); gap:14px; margin-bottom:16px; }
+  @media (max-width: 620px) { .grid { grid-template-columns:1fr; } }
+  .card { background:var(--card); border:1px solid var(--border); border-radius:16px; padding:18px; display:flex; flex-direction:column; gap:8px; }
+  .label { font-size:.76rem; text-transform:uppercase; letter-spacing:.06em; color:var(--muted); font-weight:600; display:flex; justify-content:space-between; gap:8px; }
+  .big { font-size:2rem; font-weight:700; color:var(--text); line-height:1.1; }
+  .big .unit { font-size:1.05rem; font-weight:500; color:var(--muted); margin-left:4px; }
+  .meta { font-size:.86rem; color:var(--muted); display:flex; flex-wrap:wrap; gap:5px 14px; }
+  .meta strong { color:#e2e8f0; font-weight:600; }
+  .bar-bg { height:6px; background:#0f172a; border-radius:999px; overflow:hidden; margin-top:2px; }
+  .bar-fill { height:100%; width:0%; background:var(--acc); border-radius:999px; transition:width .3s ease; }
+  .legend { display:flex; gap:14px; font-size:.78rem; color:var(--muted); align-items:center; }
+  .lg-dot { display:inline-block; width:9px; height:9px; border-radius:50%; margin-right:5px; }
+  canvas { width:100%; height:190px; display:block; }
+  footer { margin-top:6px; display:flex; justify-content:space-between; flex-wrap:wrap; gap:8px; font-size:.8rem; color:var(--muted); padding:0 4px; }
+</style>
+</head>
+<body>
+  <header>
+    <div class="title">
+      <span id="dot" class="dot"></span>
+      <h1>⚡ Інвертор MUST</h1>
+    </div>
+    <div class="nav">
+      <span id="modePill" class="pill">Завантаження...</span>
+      <button id="awayPill" type="button" class="pill link" title="Клік — перемкнути режим Away" onclick="toggleAway()">🏠 Вдома</button>
+      <a href="/stats" class="pill">📊 Статистика</a>
+      <a href="/settings" class="pill">⚙ Налаштування</a>
+      <a href="/dev" class="pill">Dev</a>
+      <a href="/update" class="pill">OTA</a>
+    </div>
+  </header>
+
+  <div id="alertBox" class="alert"></div>
+
+  <main class="grid">
+    <section class="card">
+      <div class="label"><span>🔋 Батарея</span><span id="battEst"></span></div>
+      <div class="big" id="battMain">--<span class="unit">В</span></div>
+      <div class="bar-bg" id="socBarWrap" style="display:none;"><div id="socBar" class="bar-fill"></div></div>
+      <div class="meta">
+        <span id="battSub1">Напруга: <strong>--</strong></span>
+        <span id="battSub2"></span>
+      </div>
+    </section>
+
+    <section class="card">
+      <div class="label"><span>🏠 Навантаження</span><span id="loadToday">Сьогодні: --</span></div>
+      <div class="big" id="loadMain">--<span class="unit">Вт</span></div>
+      <div class="bar-bg"><div id="loadBar" class="bar-fill"></div></div>
+      <div class="meta">
+        <span>Повна: <strong id="loadVa">-- ВА</strong></span>
+        <span>Завантаження: <strong id="loadPct">--%</strong></span>
+      </div>
+    </section>
+
+    <section class="card">
+      <div class="label"><span>🔌 Мережа</span><span id="gridToday">Сьогодні: --</span></div>
+      <div class="big" id="gridMain">--<span class="unit">В</span></div>
+      <div class="meta">
+        <span id="gridDir">З мережі: <strong>--</strong></span>
+        <span>Струм: <strong id="gridI">-- А</strong></span>
+      </div>
+    </section>
+
+    <section class="card">
+      <div class="label"><span>🌡️ Температура</span><span id="outVTop"></span></div>
+      <div class="big" id="tempMain">--<span class="unit">°C</span></div>
+      <div class="meta">
+        <span>Трансформатор: <strong id="tempTr">-- °C</strong></span>
+        <span id="tempExtra">Зарядник: <strong>-- °C</strong></span>
+      </div>
+    </section>
+  </main>
+
+  <section class="panel">
+    <div class="panel-head">
+      <h2>📈 Історія за 24 години</h2>
+      <div class="legend">
+        <span><i class="lg-dot" style="background:var(--ok)"></i>Заряд (%)</span>
+        <span><i class="lg-dot" style="background:var(--acc)"></i>Навантаження (Вт)</span>
+        <span><i class="lg-dot" style="background:rgba(245,158,11,.35)"></i>Від АКБ</span>
+      </div>
+    </div>
+    <canvas id="histChart"></canvas>
+  </section>
+
+  <section class="panel">
+    <div class="panel-head">
+      <h2>📊 Споживання по днях</h2>
+      <a class="btn-sm" href="/api/stats.csv" download>⬇ Завантажити CSV</a>
+    </div>
+    <div style="overflow-x:auto;">
+      <table>
+        <thead>
+          <tr>
+            <th>Дата</th>
+            <th class="num">Всього (дім)</th>
+            <th class="num">З мережі</th>
+            <th class="num">Від АКБ</th>
+            <th class="num">Без світла</th>
+            <th class="num" id="costColHead" style="display:none;">Вартість</th>
+          </tr>
+        </thead>
+        <tbody id="statsBody">
+          <tr><td colspan="6" style="color:var(--muted);">Завантаження...</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <footer>
+    <span id="footStatus">Очікування даних...</span>
+    <span id="footUpdated"></span>
+  </footer>
+
+<script>
+const $ = id => document.getElementById(id);
+
+function fmtDur(sec) {
+  const m = Math.floor(sec / 60);
+  if (m < 1) return '<1 хв';
+  const h = Math.floor(m / 60);
+  const rm = m % 60;
+  return h > 0 ? `${h} год ${rm} хв` : `${rm} хв`;
+}
+
+function formatMode(code) {
+  const map = {
+    0: ['Увімкнення', ''],
+    1: ['Самотест', ''],
+    2: ['Від батареї', 'batt'],
+    3: ['Від мережі', 'line'],
+    4: ['Байпас', 'line'],
+    5: ['Вимкнений', 'err'],
+    6: ['Зарядка', 'line']
+  };
+  return map[code] || ['Режим ' + code, ''];
+}
+
+function battPowerLabel(w) {
+  if (w > 15) return `Заряд: <strong>${w} Вт</strong>`;
+  if (w < -15) return `Розряд: <strong>${Math.abs(w)} Вт</strong>`;
+  return `Очікування: <strong>${w} Вт</strong>`;
+}
+
+function renderAwayPill(d) {
+  const el = $('awayPill');
+  const tag = d.away_auto ? (d.away_override ? ' [ручн.]' : ' [авто]') : '';
+  if (d.away_enabled) {
+    el.textContent = '🚪 Away' + tag;
+    el.className = 'pill link warn';
+  } else {
+    el.textContent = '🏠 Вдома' + (d.away_auto && d.away_override === 2 ? ' [VPN]' : '');
+    el.className = 'pill link';
+  }
+}
+
+async function toggleAway() {
+  const el = $('awayPill');
+  el.disabled = true;
+  try {
+    const r = await fetch('/api/away?toggle=1', { method: 'POST' });
+    if (r.ok) {
+      const d = await r.json();
+      renderAwayPill({ away_enabled: d.away_enabled, away_auto: d.away_auto, away_override: d.override });
+    }
+  } catch (_) {} finally {
+    el.disabled = false;
+  }
+}
+
+function updateAlert(d) {
+  const box = $('alertBox');
+  const hasErr = d.fault_valid && (d.err1 || d.err2 || d.err3);
+  const hasWarn = d.fault_valid && (d.warn1 || d.warn2);
+  if (!hasErr && !hasWarn) {
+    box.style.display = 'none';
+    return;
+  }
+  const parts = [];
+  if (d.err1) parts.push('Err1: 0x' + d.err1.toString(16).toUpperCase());
+  if (d.err2) parts.push('Err2: 0x' + d.err2.toString(16).toUpperCase());
+  if (d.err3) parts.push('Err3: 0x' + d.err3.toString(16).toUpperCase());
+  if (d.warn1) parts.push('Warn1: 0x' + d.warn1.toString(16).toUpperCase());
+  if (d.warn2) parts.push('Warn2: 0x' + d.warn2.toString(16).toUpperCase());
+  box.className = 'alert ' + (hasErr ? 'err' : 'warn');
+  box.textContent = (hasErr ? '⚠️ Аварія інвертора: ' : '⚡ Попередження: ') + parts.join(' • ') + ' (деталі в /dev)';
+  box.style.display = 'block';
+}
+
+async function refreshTelemetry() {
+  try {
+    const r = await fetch('/api/telemetry', { cache: 'no-store' });
+    const d = await r.json();
+
+    $('dot').className = 'dot ' + (d.valid ? 'ok' : 'err');
+    if (d.valid) {
+      const [label, cls] = formatMode(d.work_state);
+      const dur = d.mode_dur_s >= 60 ? (' • ' + fmtDur(d.mode_dur_s)) : '';
+      $('modePill').textContent = label + dur;
+      $('modePill').className = 'pill ' + cls;
+    } else {
+      $('modePill').textContent = 'Немає звʼязку';
+      $('modePill').className = 'pill err';
+    }
+
+    renderAwayPill(d);
+    updateAlert(d);
+
+    if (d.bms_valid && d.bms_soc >= 0) {
+      $('battMain').innerHTML = d.bms_soc + '<span class="unit">%</span>';
+      $('socBarWrap').style.display = 'block';
+      $('socBar').style.width = Math.min(100, Math.max(0, d.bms_soc)) + '%';
+      $('socBar').style.background = d.bms_soc <= 20 ? 'var(--err)' : (d.bms_soc <= 40 ? 'var(--warn)' : 'var(--ok)');
+      $('battSub1').innerHTML = `Напруга: <strong>${d.battery_v.toFixed(1)} В</strong>`;
+      $('battSub2').innerHTML = battPowerLabel(d.battery_w);
+    } else {
+      $('battMain').innerHTML = d.battery_v.toFixed(1) + '<span class="unit">В</span>';
+      $('socBarWrap').style.display = 'none';
+      $('battSub1').innerHTML = battPowerLabel(d.battery_w);
+      $('battSub2').innerHTML = '';
+    }
+
+    const etaStr = d.est_eta
+      ? ' (до ' + new Date(d.est_eta * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) + ')'
+      : '';
+    if (d.est_dir < 0 && d.est_min >= 0) {
+      $('battEst').textContent = '~' + fmtDur(d.est_min * 60) + etaStr;
+    } else if (d.est_dir > 0 && d.est_min >= 0) {
+      $('battEst').textContent = 'До 100%: ~' + fmtDur(d.est_min * 60) + etaStr;
+    } else if (d.bms_soh > 0) {
+      $('battEst').textContent = 'SOH: ' + d.bms_soh + '%';
+    } else {
+      $('battEst').textContent = '';
+    }
+
+    $('loadMain').innerHTML = d.load_w + '<span class="unit">Вт</span>';
+    $('loadVa').textContent = d.load_va + ' ВА';
+    $('loadPct').textContent = d.load_pct + '%';
+    $('loadBar').style.width = Math.min(100, Math.max(0, d.load_pct)) + '%';
+    $('loadBar').style.background = d.load_pct >= 80 ? 'var(--err)' : (d.load_pct >= 60 ? 'var(--warn)' : 'var(--acc)');
+    $('loadToday').textContent = `Сьогодні: ${d.today_load_kwh.toFixed(2)} кВт·год`;
+
+    $('gridMain').innerHTML = d.grid_v.toFixed(1) + '<span class="unit">В</span>';
+    if (d.grid_w < 0) {
+      $('gridDir').innerHTML = `З мережі: <strong>${Math.abs(d.grid_w)} Вт</strong>`;
+    } else if (d.grid_w > 0) {
+      $('gridDir').innerHTML = `У мережу: <strong>${d.grid_w} Вт</strong>`;
+    } else {
+      $('gridDir').innerHTML = `З мережі: <strong>0 Вт</strong>`;
+    }
+    $('gridI').textContent = d.grid_i.toFixed(1) + ' А';
+    const costPart = d.tariff_active ? ` • ~${d.today_cost.toFixed(2)}` : '';
+    $('gridToday').textContent = `Сьогодні: ${d.today_grid_kwh.toFixed(2)} кВт·год${costPart}`;
+
+    const maxTemp = Math.max(d.temp_ac, d.temp_dc);
+    $('tempMain').innerHTML = maxTemp + '<span class="unit">°C</span>';
+    $('tempTr').textContent = d.temp_tr + ' °C';
+    $('outVTop').textContent = `Вихід: ${d.inverter_v.toFixed(0)} В`;
+    if (d.chg_temp_valid) {
+      $('tempExtra').innerHTML = `Зарядник: <strong>${d.chg_rad_temp} °C</strong>`;
+    } else {
+      $('tempExtra').innerHTML = `DC: <strong>${d.temp_dc} °C</strong>`;
+    }
+
+    $('footStatus').textContent = d.valid ? 'RS485 підключено' : ('Помилка RS485: ' + d.last_error);
+    $('footUpdated').textContent = 'Оновлено ' + new Date().toLocaleTimeString();
+  } catch (_) {
+    $('dot').className = 'dot err';
+    $('modePill').textContent = 'Немає звʼязку';
+    $('modePill').className = 'pill err';
+    $('footStatus').textContent = 'Не вдалося зʼєднатися з ESP32';
+  }
+}
+
+let lastPoints = [];
+
+function drawChart() {
+  const cv = $('histChart');
+  const dpr = window.devicePixelRatio || 1;
+  const w = cv.clientWidth || 600;
+  const h = cv.clientHeight || 190;
+  cv.width = w * dpr;
+  cv.height = h * dpr;
+  const ctx = cv.getContext('2d');
+  ctx.scale(dpr, dpr);
+  ctx.clearRect(0, 0, w, h);
+
+  const pad = { l: 38, r: 46, t: 12, b: 24 };
+  const pw = w - pad.l - pad.r;
+  const ph = h - pad.t - pad.b;
+
+  ctx.strokeStyle = '#263449';
+  ctx.lineWidth = 1;
+  ctx.font = '11px system-ui,sans-serif';
+  ctx.fillStyle = '#94a3b8';
+
+  const maxW = Math.max(1000, ...lastPoints.map(p => p[2]), 500);
+  const scaleW = Math.ceil(maxW / 500) * 500;
+
+  for (let i = 0; i <= 4; i++) {
+    const y = pad.t + (ph * i) / 4;
+    ctx.beginPath();
+    ctx.moveTo(pad.l, y);
+    ctx.lineTo(w - pad.r, y);
+    ctx.stroke();
+
+    ctx.textAlign = 'right';
+    ctx.fillText((100 - i * 25) + '%', pad.l - 6, y + 4);
+    ctx.textAlign = 'left';
+    ctx.fillText(Math.round(scaleW * (1 - i / 4)) + 'W', w - pad.r + 6, y + 4);
+  }
+
+  if (lastPoints.length < 2) {
+    ctx.textAlign = 'center';
+    ctx.fillStyle = '#94a3b8';
+    ctx.fillText('Збираємо точки графіка (крок 2 хв)...', w / 2, h / 2);
+    return;
+  }
+
+  const n = lastPoints.length;
+  const xAt = i => pad.l + (pw * i) / (n - 1);
+
+  ctx.fillStyle = 'rgba(245,158,11,0.16)';
+  for (let i = 0; i < n; i++) {
+    if (lastPoints[i][3] === 1) {
+      const x1 = xAt(i);
+      const x2 = (i < n - 1) ? xAt(i + 1) : x1 + 2;
+      ctx.fillRect(x1, pad.t, Math.max(2, x2 - x1), ph);
+    }
+  }
+
+  ctx.strokeStyle = '#38bdf8';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  lastPoints.forEach((p, i) => {
+    const x = xAt(i);
+    const y = pad.t + ph * (1 - Math.min(1, p[2] / scaleW));
+    if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+  });
+  ctx.stroke();
+
+  ctx.strokeStyle = '#22c55e';
+  ctx.lineWidth = 2;
+  let started = false;
+  ctx.beginPath();
+  lastPoints.forEach((p, i) => {
+    if (p[1] < 0) { started = false; return; }
+    const x = xAt(i);
+    const y = pad.t + ph * (1 - p[1] / 100);
+    if (!started) { ctx.moveTo(x, y); started = true; } else { ctx.lineTo(x, y); }
+  });
+  ctx.stroke();
+
+  ctx.fillStyle = '#94a3b8';
+  const makeTick = (idx, align) => {
+    const ep = lastPoints[idx][0];
+    if (!ep) return null;
+    const x = xAt(idx);
+    const lbl = new Date(ep * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    const tw = ctx.measureText(lbl).width;
+    const left = align === 'left' ? x : (align === 'center' ? x - tw / 2 : x - tw);
+    return { x, lbl, align, left, right: left + tw };
+  };
+
+  const firstTick = makeTick(0, 'left');
+  const lastTick  = makeTick(n - 1, 'right');
+  const midIdx    = Math.floor((n - 1) / 2);
+  const midTick   = (n >= 3 && midIdx > 0 && midIdx < n - 1) ? makeTick(midIdx, 'center') : null;
+
+  if (firstTick) {
+    ctx.textAlign = firstTick.align;
+    ctx.fillText(firstTick.lbl, firstTick.x, h - 6);
+  }
+  if (lastTick && (!firstTick || lastTick.left >= firstTick.right + 12)) {
+    ctx.textAlign = lastTick.align;
+    ctx.fillText(lastTick.lbl, lastTick.x, h - 6);
+  }
+  if (midTick &&
+      (!firstTick || midTick.left >= firstTick.right + 12) &&
+      (!lastTick  || midTick.right <= lastTick.left - 12)) {
+    ctx.textAlign = midTick.align;
+    ctx.fillText(midTick.lbl, midTick.x, h - 6);
+  }
+}
+
+async function refreshHistory() {
+  try {
+    const r = await fetch('/api/history', { cache: 'no-store' });
+    const d = await r.json();
+    lastPoints = d.points || [];
+    drawChart();
+  } catch (_) {}
+}
+
+async function refreshStats() {
+  try {
+    const r = await fetch('/api/stats', { cache: 'no-store' });
+    const d = await r.json();
+    const days = d.days || [];
+    const showCost = !!d.tariff_active;
+    $('costColHead').style.display = showCost ? '' : 'none';
+
+    if (!days.length) {
+      $('statsBody').innerHTML = `<tr><td colspan="${showCost ? 6 : 5}" style="color:var(--muted);">Даних ще немає</td></tr>`;
+      return;
+    }
+    $('statsBody').innerHTML = days.slice(0, 14).map(row => `
+      <tr class="${row.today ? 'today' : ''}">
+        <td>${row.today ? (row.date + ' (сьогодні)') : row.date}</td>
+        <td class="num">${row.load_kwh.toFixed(2)} кВт·год</td>
+        <td class="num">${row.grid_kwh.toFixed(2)} кВт·год</td>
+        <td class="num">${row.dis_kwh.toFixed(2)} кВт·год</td>
+        <td class="num">${row.batt_min > 0 ? fmtDur(row.batt_min * 60) : '—'}</td>
+        ${showCost ? `<td class="num">${row.cost.toFixed(2)}</td>` : ''}
+      </tr>
+    `).join('');
+  } catch (_) {}
+}
+
+window.addEventListener('resize', drawChart);
+refreshTelemetry();
+refreshHistory();
+refreshStats();
+setInterval(refreshTelemetry, 2000);
+setInterval(refreshHistory, 30000);
+setInterval(refreshStats, 15000);
+</script>
+</body>
+</html>

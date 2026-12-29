@@ -1,6 +1,5 @@
 #include "web_server.h"
-#include "web_ui.h"
-#include "web_ui_stats.h"
+#include "web_assets.h"
 #include <ArduinoJson.h>
 #include <Update.h>
 #include <WiFi.h>
@@ -19,10 +18,28 @@ bool MonitorWebServer::requireAdmin()
     return true;
 }
 
+void MonitorWebServer::sendGzipAsset(const char *contentType, const uint8_t *data, size_t len, const char *etag)
+{
+    server_.sendHeader("ETag", etag);
+    server_.sendHeader("Cache-Control", "no-cache");
+    if (server_.hasHeader("If-None-Match") && server_.header("If-None-Match") == etag)
+    {
+        server_.send(304, contentType, "");
+        return;
+    }
+    server_.sendHeader("Content-Encoding", "gzip");
+    server_.send_P(200, contentType, reinterpret_cast<const char *>(data), len);
+}
+
 void MonitorWebServer::begin(bool apMode)
 {
     apMode_ = apMode;
 
+    const char *headerKeys[] = {"If-None-Match"};
+    server_.collectHeaders(headerKeys, 1);
+
+    server_.on("/common.css", HTTP_GET, [this]()
+               { handleCommonCss(); });
     server_.on("/", HTTP_GET, [this]()
                { handleRoot(); });
     server_.on("/dev", HTTP_GET, [this]()
@@ -51,6 +68,8 @@ void MonitorWebServer::begin(bool apMode)
                { handleAwayGet(); });
     server_.on("/api/away", HTTP_POST, [this]()
                { handleAwayPost(); });
+    server_.on("/api/presence", HTTP_POST, [this]()
+               { handlePresencePost(); });
     server_.on("/api/telegram/test", HTTP_POST, [this]()
                { handleTelegramTest(); });
 
@@ -73,7 +92,6 @@ void MonitorWebServer::begin(bool apMode)
         [this]()
         { handleOtaUpload(); });
 
-    // Captive Portal redirect when running in AP setup mode
     server_.onNotFound([this]()
                        {
         if (apMode_) {
@@ -91,26 +109,31 @@ void MonitorWebServer::handleClient()
     server_.handleClient();
 }
 
+void MonitorWebServer::handleCommonCss()
+{
+    sendGzipAsset("text/css; charset=utf-8", ASSET_COMMON_CSS, ASSET_COMMON_CSS_LEN, ASSET_COMMON_CSS_ETAG);
+}
+
 void MonitorWebServer::handleRoot()
 {
-    server_.send_P(200, "text/html; charset=utf-8", INDEX_HTML);
+    sendGzipAsset("text/html; charset=utf-8", ASSET_INDEX_HTML, ASSET_INDEX_HTML_LEN, ASSET_INDEX_HTML_ETAG);
 }
 
 void MonitorWebServer::handleDevPage()
 {
-    server_.send_P(200, "text/html; charset=utf-8", DEV_HTML);
+    sendGzipAsset("text/html; charset=utf-8", ASSET_DEV_HTML, ASSET_DEV_HTML_LEN, ASSET_DEV_HTML_ETAG);
 }
 
 void MonitorWebServer::handleSettingsPage()
 {
     if (!requireAdmin())
         return;
-    server_.send_P(200, "text/html; charset=utf-8", SETTINGS_HTML);
+    sendGzipAsset("text/html; charset=utf-8", ASSET_SETTINGS_HTML, ASSET_SETTINGS_HTML_LEN, ASSET_SETTINGS_HTML_ETAG);
 }
 
 void MonitorWebServer::handleStatsPage()
 {
-    server_.send_P(200, "text/html; charset=utf-8", STATS_HTML);
+    sendGzipAsset("text/html; charset=utf-8", ASSET_STATS_HTML, ASSET_STATS_HTML_LEN, ASSET_STATS_HTML_ETAG);
 }
 
 void MonitorWebServer::handleSettingsGet()
@@ -138,6 +161,7 @@ void MonitorWebServer::handleSettingsGet()
     doc["tg_quiet_start"] = cfg.tgQuietStart;
     doc["tg_quiet_end"] = cfg.tgQuietEnd;
     doc["away_enabled"] = cfg.awayEnabled;
+    doc["away_auto"] = cfg.awayAuto;
     doc["away_max_load_w"] = cfg.awayMaxLoadW;
     doc["away_delay_min"] = cfg.awayDelayMin;
 
@@ -229,26 +253,16 @@ void MonitorWebServer::handleSettingsPost()
     }
 
     if (doc["batt_wh"].is<int>())
-    {
         next.batteryCapacityWh = static_cast<uint16_t>(doc["batt_wh"].as<int>());
-    }
     if (doc["reserve_soc"].is<int>())
-    {
         next.reserveSocPct = static_cast<uint8_t>(doc["reserve_soc"].as<int>());
-    }
     if (doc["tariff_day"].is<float>() || doc["tariff_day"].is<int>())
-    {
         next.tariffDay = doc["tariff_day"].as<float>();
-    }
     if (doc["tariff_night"].is<float>() || doc["tariff_night"].is<int>())
-    {
         next.tariffNight = doc["tariff_night"].as<float>();
-    }
 
     if (doc["tg_enabled"].is<bool>())
-    {
         next.tgEnabled = doc["tg_enabled"].as<bool>();
-    }
     if (doc["tg_token_clear"] | false)
     {
         next.tgToken[0] = '\0';
@@ -257,14 +271,10 @@ void MonitorWebServer::handleSettingsPost()
     {
         const char *newTok = doc["tg_token"] | "";
         if (newTok[0] != '\0')
-        {
             strlcpy(next.tgToken, newTok, sizeof(next.tgToken));
-        }
     }
     if (doc["tg_chat_ids"].is<const char *>())
-    {
         strlcpy(next.tgChatIds, doc["tg_chat_ids"].as<const char *>(), sizeof(next.tgChatIds));
-    }
     if (doc["tg_low_soc1"].is<int>())
         next.tgLowSoc1 = static_cast<uint8_t>(doc["tg_low_soc1"].as<int>());
     if (doc["tg_low_soc2"].is<int>())
@@ -276,6 +286,8 @@ void MonitorWebServer::handleSettingsPost()
 
     if (doc["away_enabled"].is<bool>())
         next.awayEnabled = doc["away_enabled"].as<bool>();
+    if (doc["away_auto"].is<bool>())
+        next.awayAuto = doc["away_auto"].as<bool>();
     if (doc["away_max_load_w"].is<int>())
         next.awayMaxLoadW = static_cast<uint16_t>(doc["away_max_load_w"].as<int>());
     if (doc["away_delay_min"].is<int>())
@@ -304,11 +316,15 @@ void MonitorWebServer::handleSettingsPost()
 
 void MonitorWebServer::handleAwayGet()
 {
-    const AppSettings cfg = settings_.get();
+    const AwayRuntimeState st = settings_.getAwayState();
     JsonDocument doc;
-    doc["away_enabled"] = cfg.awayEnabled;
-    doc["away_max_load_w"] = cfg.awayMaxLoadW;
-    doc["away_delay_min"] = cfg.awayDelayMin;
+    doc["away_enabled"] = st.effectiveAway;
+    doc["away_auto"] = st.autoEnabled;
+    doc["presence_known"] = st.presenceKnown;
+    doc["presence_home"] = st.presenceHome;
+    doc["override"] = static_cast<uint8_t>(st.overrideMode);
+    doc["away_max_load_w"] = st.maxLoadW;
+    doc["away_delay_min"] = st.delayMin;
     String out;
     serializeJson(doc, out);
     server_.send(200, "application/json", out);
@@ -319,13 +335,20 @@ void MonitorWebServer::handleAwayPost()
     if (!requireAdmin())
         return;
 
-    const AppSettings cur = settings_.get();
-    bool targetState = cur.awayEnabled;
+    if (server_.hasArg("auto"))
+    {
+        settings_.clearAwayOverride();
+        handleAwayGet();
+        return;
+    }
+
+    const AwayRuntimeState cur = settings_.getAwayState();
+    bool targetState = cur.effectiveAway;
     uint16_t targetW = 0;
 
     if (server_.hasArg("toggle"))
     {
-        targetState = !cur.awayEnabled;
+        targetState = !cur.effectiveAway;
     }
     else if (server_.hasArg("enabled"))
     {
@@ -337,6 +360,12 @@ void MonitorWebServer::handleAwayPost()
         JsonDocument doc;
         if (deserializeJson(doc, server_.arg("plain")) == DeserializationError::Ok)
         {
+            if (doc["auto"] | false)
+            {
+                settings_.clearAwayOverride();
+                handleAwayGet();
+                return;
+            }
             if (doc["enabled"].is<bool>())
                 targetState = doc["enabled"].as<bool>();
             if (doc["max_load_w"].is<int>())
@@ -345,6 +374,41 @@ void MonitorWebServer::handleAwayPost()
     }
 
     settings_.setAway(targetState, targetW);
+    handleAwayGet();
+}
+
+void MonitorWebServer::handlePresencePost()
+{
+    if (!requireAdmin())
+        return;
+
+    bool hasHome = false;
+    bool isHome = true;
+
+    if (server_.hasArg("home"))
+    {
+        const String v = server_.arg("home");
+        isHome = (v == "1" || v == "true" || v == "yes");
+        hasHome = true;
+    }
+    else if (server_.hasArg("plain") && server_.arg("plain").length() > 0)
+    {
+        JsonDocument doc;
+        if (deserializeJson(doc, server_.arg("plain")) == DeserializationError::Ok &&
+            doc["home"].is<bool>())
+        {
+            isHome = doc["home"].as<bool>();
+            hasHome = true;
+        }
+    }
+
+    if (!hasHome)
+    {
+        server_.send(400, "application/json", "{\"ok\":false,\"error\":\"Missing home boolean\"}");
+        return;
+    }
+
+    settings_.updatePresence(isHome);
     handleAwayGet();
 }
 
@@ -409,7 +473,7 @@ void MonitorWebServer::handleOtaPage()
 {
     if (!requireAdmin())
         return;
-    server_.send_P(200, "text/html; charset=utf-8", OTA_HTML);
+    sendGzipAsset("text/html; charset=utf-8", ASSET_OTA_HTML, ASSET_OTA_HTML_LEN, ASSET_OTA_HTML_ETAG);
 }
 
 void MonitorWebServer::handleOtaUpload()
@@ -424,9 +488,7 @@ void MonitorWebServer::handleOtaUpload()
         otaError_ = "";
 
         if (!otaAuthorized_)
-        {
             return;
-        }
 
         inverter_.setPaused(true);
         tgBot_.setPaused(true);
@@ -436,9 +498,7 @@ void MonitorWebServer::handleOtaUpload()
         {
             const long parsed = server_.arg("size").toInt();
             if (parsed > 0)
-            {
                 expectedSize = static_cast<size_t>(parsed);
-            }
         }
 
         yield();
@@ -452,21 +512,15 @@ void MonitorWebServer::handleOtaUpload()
     else if (upload.status == UPLOAD_FILE_WRITE)
     {
         if (!otaAuthorized_ || !Update.isRunning())
-        {
             return;
-        }
         yield();
         if (Update.write(upload.buf, upload.currentSize) != upload.currentSize)
-        {
             otaError_ = Update.errorString();
-        }
     }
     else if (upload.status == UPLOAD_FILE_END)
     {
         if (!otaAuthorized_)
-        {
             return;
-        }
         yield();
         if (Update.end(true))
         {
@@ -482,9 +536,7 @@ void MonitorWebServer::handleOtaUpload()
     else if (upload.status == UPLOAD_FILE_ABORTED)
     {
         if (Update.isRunning())
-        {
             Update.abort();
-        }
         otaSuccess_ = false;
         otaError_ = "Upload aborted";
         inverter_.setPaused(false);
@@ -520,7 +572,7 @@ void MonitorWebServer::handleTelemetry()
 {
     const InverterTelemetry t = inverter_.getSnapshot();
     const TrackerSnapshot s = inverter_.getTrackerSnapshot();
-    const AppSettings cfg = settings_.get();
+    const AwayRuntimeState away = settings_.getAwayState();
     const TelegramStatus tg = tgBot_.getStatus();
 
     const uint16_t gridVa = (InverterTelemetry::MAIN_COUNT > 17) ? t.rawMain[17] : 0;
@@ -576,8 +628,14 @@ void MonitorWebServer::handleTelemetry()
     doc["time_synced"] = s.timeSynced;
     doc["est_min"] = s.estMinutes;
     doc["est_dir"] = s.estDirection;
+    doc["est_eta"] = s.estEtaEpoch;
 
-    doc["away_enabled"] = cfg.awayEnabled;
+    doc["away_enabled"] = away.effectiveAway;
+    doc["away_auto"] = away.autoEnabled;
+    doc["presence_known"] = away.presenceKnown;
+    doc["presence_home"] = away.presenceHome;
+    doc["away_override"] = static_cast<uint8_t>(away.overrideMode);
+
     doc["tg_sent"] = tg.sentCount;
     doc["tg_err"] = tg.errCount;
     doc["tg_last_err"] = tg.lastError;

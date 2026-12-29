@@ -1,0 +1,184 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>MUST Dev Diagnostics</title>
+<link rel="stylesheet" href="/common.css">
+<style>
+  body { max-width:980px; }
+  .panel { border-radius:12px; padding:14px; margin-bottom:14px; }
+  .panel > h2 { margin-bottom:10px; }
+  .kv-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(220px,1fr)); gap:8px 16px; font-size:.85rem; }
+  .kv { display:flex; justify-content:space-between; gap:10px; padding:5px 0; border-bottom:1px solid #263449; font-size:.85rem; }
+  .kv span:first-child { color:var(--muted); }
+  .mono { font-family:ui-monospace,Consolas,monospace; color:#e2e8f0; word-break:break-all; }
+  .controls { display:flex; gap:10px; align-items:center; flex-wrap:wrap; margin-bottom:10px; }
+  button.ctrl-btn { background:#334155; color:var(--text); border:none; padding:7px 13px; border-radius:8px; cursor:pointer; font-size:.82rem; font-weight:600; }
+  button.ctrl-btn:hover { background:#475569; }
+  label.chk { font-size:.82rem; color:var(--muted); display:flex; align-items:center; gap:6px; cursor:pointer; }
+  table { font-size:.8rem; }
+  td, th { padding:5px 8px; }
+  tr:hover { background:rgba(56,189,248,.06); }
+</style>
+</head>
+<body>
+  <header>
+    <h1>🛠️ MUST Dev &amp; Modbus Console</h1>
+    <div class="nav">
+      <span id="connBadge" class="pill">---</span>
+      <a href="/" class="pill">← Головна</a>
+      <a href="/stats" class="pill">📊 Статистика</a>
+      <a href="/settings" class="pill">⚙ Налаштування</a>
+      <a href="/update" class="pill">OTA</a>
+    </div>
+  </header>
+
+  <section class="panel">
+    <h2>Detailed Telemetry</h2>
+    <div class="kv-grid">
+      <div class="kv"><span>WorkState (raw)</span><span id="vState" class="mono">--</span></div>
+      <div class="kv"><span>Bus Voltage</span><span id="vBus" class="mono">--</span></div>
+      <div class="kv"><span>Battery (Inv) V / W / I</span><span id="vBatt" class="mono">--</span></div>
+      <div class="kv"><span>BMS SOC / SOH (113/114)</span><span id="vBms" class="mono">--</span></div>
+      <div class="kv"><span>Inverter Out V / I / W</span><span id="vInv" class="mono">--</span></div>
+      <div class="kv"><span>Grid V / I</span><span id="vGridVI" class="mono">--</span></div>
+      <div class="kv"><span>Grid P / S</span><span id="vGridPS" class="mono">--</span></div>
+      <div class="kv"><span>Load P / S / Q</span><span id="vLoadPSQ" class="mono">--</span></div>
+      <div class="kv"><span>Inv Temps (AC / Tr / DC)</span><span id="vTemps" class="mono">--</span></div>
+      <div class="kv"><span>Charger Temps (15209/10)</span><span id="vChgTemp" class="mono">--</span></div>
+      <div class="kv"><span>Errors (25261..63)</span><span id="vErrs" class="mono">--</span></div>
+      <div class="kv"><span>Warnings (25265..66)</span><span id="vWarns" class="mono">--</span></div>
+    </div>
+  </section>
+
+  <section class="panel">
+    <h2>Modbus &amp; System Diagnostics</h2>
+    <div class="kv"><span>Last status</span><span id="dErr" class="mono">--</span></div>
+    <div class="kv"><span>Packets (OK / Err)</span><span id="dCnt" class="mono">--</span></div>
+    <div class="kv"><span>Last RX hex</span><span id="dHex" class="mono">--</span></div>
+    <div class="kv"><span>NTP / RSSI / Uptime / Heap</span><span id="dSys" class="mono">--</span></div>
+    <div class="kv"><span>Telegram (Sent / Err)</span><span id="dTg" class="mono">--</span></div>
+  </section>
+
+  <section class="panel">
+    <h2>Raw Holding Registers</h2>
+    <div class="controls">
+      <button class="ctrl-btn" onclick="loadRaw()">Refresh Raw Registers</button>
+      <label class="chk"><input id="autoRaw" type="checkbox"> Auto-refresh (4s)</label>
+    </div>
+    <div id="rawBox" class="mono" style="color:var(--muted);">Loading...</div>
+  </section>
+
+<script>
+const $ = id => document.getElementById(id);
+
+const REG_NAMES = {
+  113:   'BMS SOC (%)',
+  114:   'BMS SOH (%)',
+  15209: 'Charger Radiator Temp (C)',
+  15210: 'Charger External Temp (C)',
+  25201: 'WorkState',
+  25202: 'AC Voltage Grade (V)',
+  25203: 'Rated Power (VA)',
+  25205: 'Battery Voltage (x0.1 V)',
+  25206: 'Inverter Voltage (x0.1 V)',
+  25207: 'Grid Voltage (x0.1 V)',
+  25208: 'Bus Voltage (x0.1 V)',
+  25209: 'Control Current (x0.1 A)',
+  25210: 'Inverter Current (x0.1 A)',
+  25211: 'Grid Current (x0.1 A)',
+  25212: 'Load Current (x0.1 A)',
+  25213: 'PInverter (W)',
+  25214: 'PGrid (W, - = from grid)',
+  25215: 'PLoad (W)',
+  25216: 'Load Percent (%)',
+  25217: 'SInverter (VA)',
+  25218: 'SGrid (VA)',
+  25219: 'SLoad (VA)',
+  25221: 'QInverter (var)',
+  25222: 'QGrid (var)',
+  25223: 'QLoad (var)',
+  25225: 'Inverter Freq (x0.01 Hz)',
+  25226: 'Grid Freq (x0.01 Hz)',
+  25233: 'AC Radiator Temp (C)',
+  25234: 'Transformer Temp (C)',
+  25235: 'DC Radiator Temp (C)',
+  25261: 'Error Message 1',
+  25262: 'Error Message 2',
+  25263: 'Error Message 3',
+  25264: 'Reserved',
+  25265: 'Warning Message 1',
+  25266: 'Warning Message 2',
+  25273: 'Battery Power (W, raw MUST)',
+  25274: 'Battery Current (A, raw MUST)'
+};
+
+const hex4 = v => '0x' + v.toString(16).toUpperCase().padStart(4, '0');
+
+async function fetchTelemetry() {
+  try {
+    const r = await fetch('/api/telemetry', { cache: 'no-store' });
+    const d = await r.json();
+
+    $('connBadge').textContent = d.valid ? 'RS485 ONLINE' : 'RS485 OFFLINE';
+    $('connBadge').className = 'pill ' + (d.valid ? 'ok' : 'err');
+
+    $('vState').textContent = `${d.work_state_str} (${d.work_state})`;
+    $('vBus').textContent = `${d.bus_v.toFixed(1)} V`;
+    $('vBatt').textContent = `${d.battery_v.toFixed(1)} V / ${d.battery_w} W / ${d.battery_i_raw} A`;
+    $('vBms').textContent = d.bms_valid ? `${d.bms_soc}% / ${d.bms_soh >= 0 ? d.bms_soh + '%' : '--'}` : 'no reply';
+    $('vInv').textContent = `${d.inverter_v.toFixed(1)} V / ${d.inverter_i.toFixed(1)} A / ${d.inverter_w} W`;
+    $('vGridVI').textContent = `${d.grid_v.toFixed(1)} V / ${d.grid_i.toFixed(1)} A`;
+    $('vGridPS').textContent = `${d.grid_w} W / ${d.grid_va} VA`;
+    $('vLoadPSQ').textContent = `${d.load_w} W / ${d.load_va} VA / ${d.load_var} var`;
+    $('vTemps').textContent = `${d.temp_ac}°C / ${d.temp_tr}°C / ${d.temp_dc}°C`;
+    $('vChgTemp').textContent = d.chg_temp_valid ? `${d.chg_rad_temp}°C / ${d.chg_ext_temp}°C` : 'no reply';
+    $('vErrs').textContent = d.fault_valid ? `${hex4(d.err1)} ${hex4(d.err2)} ${hex4(d.err3)}` : 'no reply';
+    $('vWarns').textContent = d.fault_valid ? `${hex4(d.warn1)} ${hex4(d.warn2)}` : 'no reply';
+
+    const total = d.ok_count + d.err_count;
+    const errPct = total ? ((d.err_count / total) * 100).toFixed(1) : '0.0';
+    $('dErr').textContent = d.last_error + (d.exc_code ? ` (exc ${d.exc_code})` : '');
+    $('dCnt').textContent = `${d.ok_count} / ${d.err_count} (${errPct}% err)`;
+    $('dHex').textContent = d.last_rx_hex || '(empty)';
+    $('dSys').textContent = `${d.time_synced ? 'NTP OK' : 'No NTP'} / ${d.rssi} dBm / ${d.uptime_s}s / ${Math.round(d.free_heap / 1024)} KB`;
+    $('dTg').textContent = `${d.tg_sent || 0} / ${d.tg_err || 0}` + (d.tg_last_err ? ` (${d.tg_last_err})` : '');
+  } catch (_) {
+    $('connBadge').textContent = 'WEB ERR';
+    $('connBadge').className = 'pill err';
+  }
+}
+
+async function loadRaw() {
+  try {
+    const r = await fetch('/api/raw', { cache: 'no-store' });
+    const d = await r.json();
+    let html = '<table><tr><th>Addr</th><th>Name</th><th>Uint16</th><th>Int16</th><th>Hex</th></tr>';
+    const addRow = (addr, v) => {
+      const s = v > 32767 ? v - 65536 : v;
+      const name = REG_NAMES[addr] || '';
+      html += `<tr><td class="mono">${addr}</td><td>${name}</td><td class="mono">${v}</td><td class="mono">${s}</td><td class="mono">${hex4(v)}</td></tr>`;
+    };
+    const addRows = (start, arr) => arr.forEach((v, i) => addRow(start + i, v));
+
+    if (d.bms_valid) addRows(d.bms_start, d.bms);
+    if (d.chg_valid) addRows(d.chg_start, d.chg);
+    addRows(d.main_start, d.main);
+    if (d.fault_valid) addRows(d.fault_start, d.fault);
+    addRows(d.batt_start, d.batt);
+
+    html += '</table>';
+    $('rawBox').innerHTML = html;
+  } catch (_) {
+    $('rawBox').textContent = 'Failed to load raw registers';
+  }
+}
+
+fetchTelemetry();
+loadRaw();
+setInterval(fetchTelemetry, 2000);
+setInterval(() => { if ($('autoRaw').checked) loadRaw(); }, 4000);
+</script>
+</body>
+</html>

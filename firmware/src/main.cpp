@@ -21,6 +21,7 @@ static DNSServer dnsServer;
 
 static bool apModeActive = false;
 static uint32_t bootBtnPressMs = 0;
+static uint32_t wifiLostSinceMs = 0;
 
 static void modbusPollTask(void * /*param*/)
 {
@@ -41,6 +42,7 @@ static bool initWiFi(const AppSettings &cfg)
     if (cfg.wifiSsid[0] != '\0')
     {
         WiFi.mode(WIFI_STA);
+        WiFi.setTxPower(WIFI_POWER_15dBm);
         WiFi.config(INADDR_NONE, INADDR_NONE, INADDR_NONE, INADDR_NONE);
         WiFi.setHostname(Config::HOSTNAME);
         WiFi.begin(cfg.wifiSsid, cfg.wifiPass);
@@ -133,6 +135,7 @@ static void checkFactoryResetButton()
 
 void setup()
 {
+    setCpuFrequencyMhz(160);
     Serial.begin(115200);
     delay(1000);
     Serial.println("\n=== MUST Inverter Monitor Boot ===");
@@ -165,6 +168,27 @@ void loop()
     if (apModeActive)
     {
         dnsServer.processNextRequest();
+    }
+    else
+    {
+        if (WiFi.status() != WL_CONNECTED)
+        {
+            const uint32_t nowMs = millis();
+            if (wifiLostSinceMs == 0)
+            {
+                wifiLostSinceMs = nowMs;
+            }
+            else if ((nowMs - wifiLostSinceMs) >= 60000UL)
+            {
+                Serial.println("[WiFi] Disconnected >60s -> forcing reconnect");
+                WiFi.reconnect();
+                wifiLostSinceMs = nowMs;
+            }
+        }
+        else
+        {
+            wifiLostSinceMs = 0;
+        }
     }
     webServer.handleClient();
     ArduinoOTA.handle();

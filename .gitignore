@@ -7,6 +7,7 @@
 # Local credentials — never commit
 **/secrets.h
 must-test.yaml
+firmware/include/web_assets.h
 
 # Slicer outputs & local CAD drafts (keep only clean .STL / .STEP in case/)
 *.gcode

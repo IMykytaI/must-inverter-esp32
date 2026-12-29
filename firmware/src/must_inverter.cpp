@@ -140,10 +140,11 @@ void MustInverter::pollOnce() {
         }
     }
 
-    bool needNvsSave = false;
+    uint8_t persistFlags = 0;
     DailyRecord saveToday{};
     DailyRecord saveDays[EnergyTracker::MAX_HISTORY_DAYS];
     uint8_t saveDaysCount = 0;
+    PersistedModeState saveMode{};
 
     if (xSemaphoreTake(mutex_, pdMS_TO_TICKS(100)) == pdTRUE) {
         const uint32_t nowMs = millis();
@@ -172,8 +173,11 @@ void MustInverter::pollOnce() {
 
             if (battErr == ModbusError::Ok) {
                 memcpy(state_.rawBatt, battRegs, sizeof(battRegs));
-                state_.batteryPowerW     = static_cast<int16_t>(battRegs[0]); // 25273
-                state_.batteryCurrentRaw = static_cast<int16_t>(battRegs[1]); // 25274
+                // MUST PV18-6248 ECO reports + for discharge and - for charge; normalize to +charge / -discharge
+                const int32_t normP = -static_cast<int32_t>(static_cast<int16_t>(battRegs[0]));
+                const int32_t normI = -static_cast<int32_t>(static_cast<int16_t>(battRegs[1]));
+                state_.batteryPowerW     = static_cast<int16_t>(constrain(normP, -32767, 32767));
+                state_.batteryCurrentRaw = static_cast<int16_t>(constrain(normI, -32767, 32767));
             }
 
             if (bmsPolled && bmsErr == ModbusError::Ok) {
@@ -211,9 +215,9 @@ void MustInverter::pollOnce() {
             state_.lastSuccessMs = nowMs;
             state_.okCount++;
 
-            needNvsSave = tracker_.update(state_);
-            if (needNvsSave) {
-                tracker_.copyPersistData(saveToday, saveDays, saveDaysCount);
+            persistFlags = tracker_.update(state_);
+            if (persistFlags != 0) {
+                tracker_.copyPersistData(saveToday, saveDays, saveDaysCount, saveMode);
             }
         } else {
             state_.errCount++;
@@ -224,8 +228,8 @@ void MustInverter::pollOnce() {
         xSemaphoreGive(mutex_);
     }
 
-    if (needNvsSave && !paused_.load()) {
-        tracker_.saveToNvs(saveToday, saveDays, saveDaysCount);
+    if (persistFlags != 0 && !paused_.load()) {
+        tracker_.saveToNvs(persistFlags, saveToday, saveDays, saveDaysCount, saveMode);
     }
 }
 

@@ -1,0 +1,155 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>MUST OTA Update</title>
+<link rel="stylesheet" href="/common.css">
+<style>
+  body { min-height:100vh; display:flex; align-items:center; justify-content:center; padding:16px; max-width:none; }
+  .card { background:var(--card); border:1px solid var(--border); border-radius:14px; padding:24px; width:100%; max-width:460px; }
+  h1 { font-size:1.2rem; margin-bottom:6px; }
+  .sub { font-size:.85rem; color:var(--muted); margin-bottom:18px; }
+  .drop { border:2px dashed #475569; border-radius:12px; padding:32px 16px; text-align:center; cursor:pointer; transition:.15s; background:rgba(15,23,42,.45); }
+  .drop.over { border-color:var(--acc); background:rgba(56,189,248,.12); }
+  .drop strong { display:block; font-size:.95rem; margin-bottom:6px; }
+  .drop span { font-size:.8rem; color:var(--muted); }
+  input[type=file] { display:none; }
+  .file-info { margin-top:14px; padding:10px 12px; border-radius:10px; background:#0f172a; border:1px solid var(--border); font-size:.84rem; display:none; justify-content:space-between; gap:10px; }
+  .btn { margin-top:14px; width:100%; padding:10px 14px; border:none; border-radius:10px; background:var(--acc); color:#0f172a; font-weight:700; font-size:.92rem; cursor:pointer; }
+  .btn:disabled { opacity:.4; cursor:not-allowed; }
+  .bar-wrap { margin-top:14px; background:#0f172a; border-radius:999px; height:10px; overflow:hidden; display:none; }
+  .bar { height:100%; width:0%; background:var(--acc); transition:width .1s linear; }
+  .status { margin-top:12px; font-size:.85rem; min-height:1.2em; color:var(--muted); }
+  .status.ok { color:var(--ok); }
+  .status.err { color:var(--err); }
+  .links { margin-top:16px; display:flex; justify-content:space-between; font-size:.85rem; }
+  .links a { color:var(--acc); text-decoration:none; }
+</style>
+</head>
+<body>
+  <div class="card">
+    <h1>Оновлення прошивки (OTA)</h1>
+    <div class="sub">Перетягни <code>firmware.bin</code>, перевір файл і натисни кнопку</div>
+
+    <div id="drop" class="drop">
+      <strong>Перетягни firmware.bin сюди</strong>
+      <span>або клікни для вибору файлу</span>
+      <input id="fileInput" type="file" accept=".bin">
+    </div>
+
+    <div id="fileInfo" class="file-info">
+      <span id="fileName"></span>
+      <span id="fileSize" style="color:var(--muted);"></span>
+    </div>
+
+    <button id="flashBtn" class="btn" disabled>Flash Firmware</button>
+
+    <div id="barWrap" class="bar-wrap"><div id="bar" class="bar"></div></div>
+    <div id="status" class="status"></div>
+
+    <div class="links">
+      <a href="/">← Головна</a>
+      <a href="/stats">Статистика</a>
+      <a href="/settings">Налаштування</a>
+      <a href="/dev">Dev →</a>
+    </div>
+  </div>
+
+<script>
+const drop = document.getElementById('drop');
+const input = document.getElementById('fileInput');
+const fileInfo = document.getElementById('fileInfo');
+const fileName = document.getElementById('fileName');
+const fileSize = document.getElementById('fileSize');
+const flashBtn = document.getElementById('flashBtn');
+const barWrap = document.getElementById('barWrap');
+const bar = document.getElementById('bar');
+const statusEl = document.getElementById('status');
+
+let selectedFile = null;
+
+function setStatus(msg, cls = '') {
+  statusEl.textContent = msg;
+  statusEl.className = 'status ' + cls;
+}
+
+function selectFile(file) {
+  if (!file) return;
+  if (!file.name.toLowerCase().endsWith('.bin')) {
+    selectedFile = null;
+    fileInfo.style.display = 'none';
+    flashBtn.disabled = true;
+    setStatus('Потрібен саме .bin файл (firmware.bin)', 'err');
+    return;
+  }
+  selectedFile = file;
+  fileName.textContent = file.name;
+  fileSize.textContent = `${Math.round(file.size / 1024)} KB`;
+  fileInfo.style.display = 'flex';
+  flashBtn.disabled = false;
+  setStatus('Файл готовий. Натисни "Flash Firmware" для прошивки.');
+}
+
+function waitAndRedirect() {
+  setTimeout(async () => {
+    try {
+      const r = await fetch('/api/telemetry', { cache: 'no-store' });
+      if (r.ok) { location.href = '/'; return; }
+    } catch (_) {}
+    waitAndRedirect();
+  }, 1500);
+}
+
+flashBtn.addEventListener('click', () => {
+  if (!selectedFile) return;
+
+  const fd = new FormData();
+  fd.append('firmware', selectedFile, selectedFile.name);
+
+  const xhr = new XMLHttpRequest();
+  xhr.open('POST', '/update?size=' + encodeURIComponent(selectedFile.size), true);
+
+  flashBtn.disabled = true;
+  barWrap.style.display = 'block';
+  bar.style.width = '0%';
+  setStatus(`Завантаження ${selectedFile.name}...`);
+
+  xhr.upload.onprogress = e => {
+    if (!e.lengthComputable) return;
+    const pct = Math.round((e.loaded / e.total) * 100);
+    bar.style.width = pct + '%';
+    setStatus(`Завантаження: ${pct}% (${Math.round(e.loaded / 1024)} / ${Math.round(e.total / 1024)} KB)`);
+  };
+
+  xhr.onload = () => {
+    if (xhr.status === 200) {
+      bar.style.width = '100%';
+      setStatus('Оновлено! Перезавантаження ESP32...', 'ok');
+      setTimeout(waitAndRedirect, 2500);
+    } else {
+      flashBtn.disabled = false;
+      setStatus(`Помилка (${xhr.status}): ${xhr.responseText}`, 'err');
+    }
+  };
+
+  xhr.onerror = () => {
+    flashBtn.disabled = false;
+    setStatus('Втрачено зʼєднання під час завантаження', 'err');
+  };
+  xhr.send(fd);
+});
+
+drop.addEventListener('click', () => input.click());
+input.addEventListener('change', () => selectFile(input.files[0]));
+
+['dragenter', 'dragover'].forEach(ev =>
+  drop.addEventListener(ev, e => { e.preventDefault(); drop.classList.add('over'); })
+);
+['dragleave', 'drop'].forEach(ev =>
+  drop.addEventListener(ev, e => { e.preventDefault(); drop.classList.remove('over'); })
+);
+drop.addEventListener('drop', e => selectFile(e.dataTransfer.files[0]));
+</script>
+</body>
+</html>

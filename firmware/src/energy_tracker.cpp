@@ -7,10 +7,12 @@
 namespace
 {
     constexpr const char *NVS_NAMESPACE = "must_stats";
-    constexpr const char *KEY_HEADER = "hdr";
-    constexpr const char *KEY_TODAY = "today";
-    constexpr const char *KEY_DAYS = "days";
-    constexpr uint32_t MIN_VALID_EPOCH = 1704067200UL; // 2024-01-01
+    constexpr const char *KEY_HEADER    = "hdr";
+    constexpr const char *KEY_TODAY     = "today";
+    constexpr const char *KEY_DAYS      = "days";
+    constexpr const char *KEY_MODE      = "mstate";
+    constexpr uint32_t MIN_VALID_EPOCH  = 1704067200UL; // 2024-01-01
+    constexpr uint32_t MAX_RESTORE_AGE  = 5UL * 86400UL;
 }
 
 DailyRecord EnergyTracker::upgradeV1(const DailyRecordV1 &oldRec)
@@ -46,6 +48,7 @@ void EnergyTracker::begin(const char *ntpServer)
         {
             if (hdr.magic == STORAGE_MAGIC_V2)
             {
+                headerWritten_ = true;
                 if (prefs.getBytesLength(KEY_TODAY) == sizeof(DailyRecord))
                 {
                     prefs.getBytes(KEY_TODAY, &today_, sizeof(DailyRecord));
@@ -82,12 +85,25 @@ void EnergyTracker::begin(const char *ntpServer)
                 }
             }
         }
+
+        if (prefs.getBytesLength(KEY_MODE) == sizeof(PersistedModeState))
+        {
+            PersistedModeState ms{};
+            if (prefs.getBytes(KEY_MODE, &ms, sizeof(PersistedModeState)) == sizeof(PersistedModeState) &&
+                ms.magic == MODE_MAGIC_V1 && ms.sinceEpoch >= MIN_VALID_EPOCH)
+            {
+                savedMode_ = ms;
+                savedModeValid_ = true;
+            }
+        }
         prefs.end();
     }
 
     if (migratedV1)
     {
-        saveToNvs(today_, history_, historyCount_);
+        PersistedModeState dummy{};
+        saveToNvs(SAVE_TODAY | SAVE_DAYS, today_, history_, historyCount_, dummy);
+        headerWritten_ = true;
     }
 
     lastSaveMs_ = millis();
@@ -100,6 +116,12 @@ void EnergyTracker::resetAll()
     pending_ = DailyRecord{};
     historyCount_ = 0;
     savedLoadWh_ = 0.0f;
+    headerWritten_ = false;
+    savedModeValid_ = false;
+    outageDisWh_ = 0.0f;
+    outageStartSoc_ = -1;
+    lastOutageSec_ = 0;
+    lastOutageDisWh_ = 0.0f;
     chartHead_ = 0;
     chartCount_ = 0;
 
@@ -219,50 +241,144 @@ void EnergyTracker::pushChartPoint(const InverterTelemetry &t, uint32_t epoch, b
     }
 }
 
-bool EnergyTracker::update(const InverterTelemetry &t)
+uint8_t EnergyTracker::update(const InverterTelemetry &t)
 {
     const uint32_t nowMs = millis();
     const uint32_t epoch = currentEpoch();
     const uint32_t ymd = epochToYmd(epoch);
-    const bool onBatt = isBatteryMode(t.workState);
+    const bool rawOnBatt = isBatteryMode(t.workState);
 
     lastSoc_ = (t.bmsValid && t.bmsSoc >= 0 && t.bmsSoc <= 100) ? static_cast<int8_t>(t.bmsSoc) : -1;
 
-    bool needSave = false;
+    uint8_t saveFlags = 0;
 
+    // 1. Mode tracking with NVS restore (survives reboots & midnight) and 10s debounce
     if (!modeKnown_)
     {
         modeKnown_ = true;
-        onBattery_ = onBatt;
+        onBattery_ = rawOnBatt;
+        pendingOnBatt_ = rawOnBatt;
         modeChangedMs_ = nowMs;
-        modeSinceEpoch_ = epoch;
+
+        const bool modeMatchesSaved = savedModeValid_ && (savedMode_.onBattery == (rawOnBatt ? 1 : 0));
+        const bool ageSane = (epoch == 0) ||
+                             (epoch >= savedMode_.sinceEpoch && (epoch - savedMode_.sinceEpoch) <= MAX_RESTORE_AGE);
+
+        if (modeMatchesSaved && ageSane)
+        {
+            modeSinceEpoch_ = savedMode_.sinceEpoch;
+            outageDisWh_ = rawOnBatt ? savedMode_.outageDisWh : 0.0f;
+            outageStartSoc_ = rawOnBatt ? savedMode_.startSoc : -1;
+        }
+        else
+        {
+            modeSinceEpoch_ = epoch;
+            outageDisWh_ = 0.0f;
+            outageStartSoc_ = rawOnBatt ? lastSoc_ : -1;
+            if (epoch >= MIN_VALID_EPOCH)
+            {
+                saveFlags |= SAVE_MODE;
+            }
+        }
     }
     else
     {
-        if (modeSinceEpoch_ == 0 && epoch > 0)
+        // Validate restored timestamp once NTP syncs
+        if (modeSinceEpoch_ >= MIN_VALID_EPOCH && epoch >= MIN_VALID_EPOCH)
+        {
+            if (epoch < modeSinceEpoch_ || (epoch - modeSinceEpoch_) > MAX_RESTORE_AGE)
+            {
+                const uint32_t elapsedSec = (nowMs - modeChangedMs_) / 1000;
+                modeSinceEpoch_ = (epoch > elapsedSec) ? (epoch - elapsedSec) : epoch;
+                saveFlags |= SAVE_MODE;
+            }
+        }
+        else if (modeSinceEpoch_ == 0 && epoch >= MIN_VALID_EPOCH)
         {
             const uint32_t elapsedSec = (nowMs - modeChangedMs_) / 1000;
             modeSinceEpoch_ = (epoch > elapsedSec) ? (epoch - elapsedSec) : epoch;
+            saveFlags |= SAVE_MODE;
         }
-        if (onBatt != onBattery_)
+
+        if (onBattery_ && outageStartSoc_ < 0 && lastSoc_ >= 0)
         {
-            onBattery_ = onBatt;
-            modeChangedMs_ = nowMs;
-            modeSinceEpoch_ = epoch;
+            outageStartSoc_ = lastSoc_;
+            if (modeSinceEpoch_ >= MIN_VALID_EPOCH)
+            {
+                saveFlags |= SAVE_MODE;
+            }
+        }
+
+        if (rawOnBatt != onBattery_)
+        {
+            if (pendingOnBatt_ != rawOnBatt)
+            {
+                pendingOnBatt_ = rawOnBatt;
+                pendingSinceMs_ = nowMs;
+                pendingSinceEpoch_ = epoch;
+            }
+            else if ((nowMs - pendingSinceMs_) >= MODE_DEBOUNCE_MS)
+            {
+                const uint32_t transEpoch = (pendingSinceEpoch_ >= MIN_VALID_EPOCH) ? pendingSinceEpoch_ : epoch;
+                if (onBattery_ && !rawOnBatt)
+                {
+                    // Confirmed battery -> grid recovery
+                    if (modeSinceEpoch_ >= MIN_VALID_EPOCH && transEpoch >= modeSinceEpoch_)
+                    {
+                        lastOutageSec_ = transEpoch - modeSinceEpoch_;
+                    }
+                    else
+                    {
+                        lastOutageSec_ = (nowMs - modeChangedMs_) / 1000;
+                    }
+                    lastOutageDisWh_ = outageDisWh_;
+                    ++outageEndSeq_;
+                }
+
+                onBattery_ = rawOnBatt;
+                modeChangedMs_ = pendingSinceMs_;
+                modeSinceEpoch_ = transEpoch;
+                outageDisWh_ = 0.0f;
+                outageStartSoc_ = onBattery_ ? lastSoc_ : -1;
+
+                // Reset power EMA on mode switch so forecast reacts immediately
+                emaBattW_ = static_cast<float>(t.batteryPowerW);
+                emaInit_ = true;
+
+                if (modeSinceEpoch_ >= MIN_VALID_EPOCH)
+                {
+                    saveFlags |= SAVE_MODE;
+                }
+            }
+        }
+        else
+        {
+            pendingOnBatt_ = onBattery_;
         }
     }
 
+    // 2. Time-aware EMA for battery power (tau=300s discharge, tau=60s charge)
     const float rawBattW = static_cast<float>(t.batteryPowerW);
     if (!emaInit_)
     {
         emaBattW_ = rawBattW;
         emaInit_ = true;
     }
+    else if ((rawBattW > 120.0f && emaBattW_ < 30.0f) || (rawBattW < -120.0f && emaBattW_ > -30.0f))
+    {
+        emaBattW_ = rawBattW; // instant snap when charger or load starts from idle
+    }
     else
     {
-        emaBattW_ = 0.15f * rawBattW + 0.85f * emaBattW_;
+        const float dtSec = (lastUpdateMs_ != 0 && (nowMs - lastUpdateMs_) <= 15000)
+                                ? (static_cast<float>(nowMs - lastUpdateMs_) / 1000.0f)
+                                : 2.0f;
+        const float tauSec = (rawBattW < 0.0f) ? 300.0f : 60.0f;
+        const float alpha = dtSec / (tauSec + dtSec);
+        emaBattW_ = alpha * rawBattW + (1.0f - alpha) * emaBattW_;
     }
 
+    // 3. Daily rollover & pending energy flush
     if (ymd != 0)
     {
         if (today_.yyyymmdd == 0)
@@ -275,7 +391,7 @@ bool EnergyTracker::update(const InverterTelemetry &t)
             today_ = DailyRecord{};
             today_.yyyymmdd = ymd;
             savedLoadWh_ = 0.0f;
-            needSave = true;
+            saveFlags |= (SAVE_TODAY | SAVE_DAYS);
         }
         if (pending_.loadWh > 0.0f || pending_.gridImportWh > 0.0f ||
             pending_.battChargeWh > 0.0f || pending_.battDischargeWh > 0.0f || pending_.onBatterySec > 0)
@@ -290,6 +406,7 @@ bool EnergyTracker::update(const InverterTelemetry &t)
         }
     }
 
+    // 4. Energy integration (+ = charge, - = discharge)
     if (lastUpdateMs_ != 0)
     {
         const uint32_t dtMs = nowMs - lastUpdateMs_;
@@ -317,9 +434,14 @@ bool EnergyTracker::update(const InverterTelemetry &t)
             }
             else if (t.batteryPowerW < 0)
             {
-                target.battDischargeWh += static_cast<float>(-t.batteryPowerW) * dtHours;
+                const float disWh = static_cast<float>(-t.batteryPowerW) * dtHours;
+                target.battDischargeWh += disWh;
+                if (onBattery_)
+                {
+                    outageDisWh_ += disWh;
+                }
             }
-            if (onBatt)
+            if (onBattery_)
             {
                 target.onBatterySec += (dtMs + 500) / 1000;
             }
@@ -329,28 +451,46 @@ bool EnergyTracker::update(const InverterTelemetry &t)
 
     if (chartCount_ == 0 || (nowMs - lastChartMs_) >= CHART_INTERVAL_MS)
     {
-        pushChartPoint(t, epoch, onBatt);
+        pushChartPoint(t, epoch, onBattery_);
         lastChartMs_ = nowMs;
     }
 
+    // 5. Periodic NVS checkpoint (every 30 min, only today + mode if on battery)
     if (ymd != 0 && (nowMs - lastSaveMs_) >= NVS_SAVE_INTERVAL_MS)
     {
-        if (fabsf(today_.loadWh - savedLoadWh_) >= 10.0f)
+        if (fabsf(today_.loadWh - savedLoadWh_) >= 25.0f)
         {
-            needSave = true;
+            saveFlags |= SAVE_TODAY;
+            if (!headerWritten_)
+            {
+                saveFlags |= SAVE_DAYS;
+            }
+        }
+        if (onBattery_ && modeSinceEpoch_ >= MIN_VALID_EPOCH)
+        {
+            saveFlags |= SAVE_MODE;
         }
         lastSaveMs_ = nowMs;
     }
 
-    if (needSave)
+    if (saveFlags & SAVE_TODAY)
     {
         savedLoadWh_ = today_.loadWh;
         lastSaveMs_ = nowMs;
+        if (!headerWritten_)
+        {
+            saveFlags |= SAVE_DAYS;
+        }
     }
-    return needSave;
+    if (saveFlags & SAVE_DAYS)
+    {
+        headerWritten_ = true;
+    }
+    return saveFlags;
 }
 
-void EnergyTracker::copyPersistData(DailyRecord &outToday, DailyRecord *outDays, uint8_t &outCount) const
+void EnergyTracker::copyPersistData(DailyRecord &outToday, DailyRecord *outDays, uint8_t &outCount,
+                                    PersistedModeState &outMode) const
 {
     outToday = today_;
     outCount = historyCount_;
@@ -358,24 +498,43 @@ void EnergyTracker::copyPersistData(DailyRecord &outToday, DailyRecord *outDays,
     {
         memcpy(outDays, history_, outCount * sizeof(DailyRecord));
     }
+    outMode.magic = MODE_MAGIC_V1;
+    outMode.onBattery = onBattery_ ? 1 : 0;
+    outMode.startSoc = outageStartSoc_;
+    outMode.sinceEpoch = modeSinceEpoch_;
+    outMode.outageDisWh = outageDisWh_;
 }
 
-void EnergyTracker::saveToNvs(const DailyRecord &todayData, const DailyRecord *daysData, uint8_t daysCount)
+void EnergyTracker::saveToNvs(uint8_t flags, const DailyRecord &todayData, const DailyRecord *daysData,
+                              uint8_t daysCount, const PersistedModeState &modeData)
 {
+    if (flags == 0)
+    {
+        return;
+    }
     Preferences prefs;
     if (!prefs.begin(NVS_NAMESPACE, false))
     {
         return;
     }
-    PersistHeader hdr{};
-    hdr.magic = STORAGE_MAGIC_V2;
-    hdr.dayCount = (daysCount <= MAX_HISTORY_DAYS) ? daysCount : MAX_HISTORY_DAYS;
-
-    prefs.putBytes(KEY_HEADER, &hdr, sizeof(PersistHeader));
-    prefs.putBytes(KEY_TODAY, &todayData, sizeof(DailyRecord));
-    if (hdr.dayCount > 0)
+    if (flags & SAVE_DAYS)
     {
-        prefs.putBytes(KEY_DAYS, daysData, hdr.dayCount * sizeof(DailyRecord));
+        PersistHeader hdr{};
+        hdr.magic = STORAGE_MAGIC_V2;
+        hdr.dayCount = (daysCount <= MAX_HISTORY_DAYS) ? daysCount : MAX_HISTORY_DAYS;
+        prefs.putBytes(KEY_HEADER, &hdr, sizeof(PersistHeader));
+        if (hdr.dayCount > 0)
+        {
+            prefs.putBytes(KEY_DAYS, daysData, hdr.dayCount * sizeof(DailyRecord));
+        }
+    }
+    if (flags & SAVE_TODAY)
+    {
+        prefs.putBytes(KEY_TODAY, &todayData, sizeof(DailyRecord));
+    }
+    if (flags & SAVE_MODE)
+    {
+        prefs.putBytes(KEY_MODE, &modeData, sizeof(PersistedModeState));
     }
     prefs.end();
 }
@@ -391,10 +550,27 @@ TrackerSnapshot EnergyTracker::getSnapshot(const AppSettings &cfg) const
     s.today.battDischargeWh += pending_.battDischargeWh;
     s.today.onBatterySec += pending_.onBatterySec;
 
-    s.timeSynced = (currentEpoch() > 0);
+    const uint32_t nowEpoch = currentEpoch();
+    s.timeSynced = (nowEpoch >= MIN_VALID_EPOCH);
     s.onBattery = onBattery_;
-    s.modeDurationSec = modeKnown_ ? ((millis() - modeChangedMs_) / 1000) : 0;
     s.modeSinceEpoch = modeSinceEpoch_;
+
+    if (!modeKnown_)
+    {
+        s.modeDurationSec = 0;
+    }
+    else if (s.timeSynced && modeSinceEpoch_ >= MIN_VALID_EPOCH && nowEpoch >= modeSinceEpoch_)
+    {
+        s.modeDurationSec = nowEpoch - modeSinceEpoch_;
+    }
+    else
+    {
+        s.modeDurationSec = (millis() - modeChangedMs_) / 1000;
+    }
+
+    s.lastOutageSec = lastOutageSec_;
+    s.lastOutageDisWh = lastOutageDisWh_;
+    s.outageEndSeq = outageEndSeq_;
     s.emaBattPowerW = emaBattW_;
     s.tariffActive = (cfg.tariffDay > 0.0f);
     s.todayCost = calcCost(s.today, cfg);
@@ -404,20 +580,47 @@ TrackerSnapshot EnergyTracker::getSnapshot(const AppSettings &cfg) const
 
     if (lastSoc_ >= 0 && lastSoc_ <= 100 && capWh > 0.0f)
     {
-        if (emaBattW_ < -40.0f)
+        if (onBattery_ && emaBattW_ < -40.0f)
         {
             const float usablePct = static_cast<float>(lastSoc_) - resPct;
             const float usableWh = (usablePct > 0.0f) ? (capWh * usablePct / 100.0f) : 0.0f;
-            const float hours = usableWh / (-emaBattW_);
-            s.estMinutes = static_cast<int32_t>(lroundf(hours * 60.0f));
+            float estMin = (usableWh / (-emaBattW_)) * 60.0f;
+
+            // Blend with empirical SOC burn slope once outage has >= 20 min and >= 4% drop
+            if (outageStartSoc_ > lastSoc_ && usablePct > 0.0f && s.modeDurationSec >= 1200)
+            {
+                const float socDrop = static_cast<float>(outageStartSoc_ - lastSoc_);
+                if (socDrop >= 4.0f)
+                {
+                    const float elapsedMin = static_cast<float>(s.modeDurationSec) / 60.0f;
+                    const float estSocMin = usablePct * (elapsedMin / socDrop);
+                    const float wSoc = fminf(0.65f, 0.35f + (socDrop - 4.0f) * 0.0375f);
+                    estMin = (1.0f - wSoc) * estMin + wSoc * estSocMin;
+                }
+            }
+
+            s.estMinutes = static_cast<int32_t>(lroundf(estMin));
             s.estDirection = -1;
+            if (s.timeSynced && s.estMinutes > 0)
+            {
+                s.estEtaEpoch = nowEpoch + static_cast<uint32_t>(s.estMinutes) * 60UL;
+            }
         }
-        else if (emaBattW_ > 40.0f && lastSoc_ < 100)
+        else if (!onBattery_ && emaBattW_ > 40.0f && lastSoc_ < 100)
         {
             const float remWh = capWh * (100.0f - static_cast<float>(lastSoc_)) / 100.0f;
-            const float hours = remWh / emaBattW_;
-            s.estMinutes = static_cast<int32_t>(lroundf(hours * 60.0f));
+            float estMin = (remWh / emaBattW_) * 60.0f;
+            // LiFePO4 CV taper margin near 95..100%
+            if (lastSoc_ < 95 && emaBattW_ > 350.0f)
+            {
+                estMin = estMin * 1.06f + 12.0f;
+            }
+            s.estMinutes = static_cast<int32_t>(lroundf(estMin));
             s.estDirection = 1;
+            if (s.timeSynced && s.estMinutes > 0)
+            {
+                s.estEtaEpoch = nowEpoch + static_cast<uint32_t>(s.estMinutes) * 60UL;
+            }
         }
     }
     return s;

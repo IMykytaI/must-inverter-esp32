@@ -10,12 +10,35 @@ namespace
 {
     constexpr uint32_t MIN_VALID_EPOCH = 1704067200UL;
     constexpr int HTTP_CONNECT_MS = 5000;
-    constexpr int HTTP_READ_MS = 6000;
-    constexpr uint32_t TLS_TIMEOUT_SEC = 6;
+    constexpr int HTTP_READ_MS = 13000;
+    constexpr uint32_t TLS_TIMEOUT_SEC = 13;
     constexpr size_t MAX_RESPONSE_SIZE = 16384;
     constexpr int16_t OVERHEAT_RAD_C = 65;
     constexpr int16_t OVERHEAT_TR_C = 75;
     constexpr uint8_t SOC_HYSTERESIS = 5;
+
+    constexpr const char *KB_STATUS =
+        "{\"inline_keyboard\":["
+        "[{\"text\":\"🔄 Оновити\",\"callback_data\":\"st:ref\"},"
+        "{\"text\":\"🚪 Керування Away\",\"callback_data\":\"aw:menu\"}]"
+        "]}";
+
+    constexpr const char *KB_AWAY =
+        "{\"inline_keyboard\":["
+        "[{\"text\":\"🚪 Увімк\",\"callback_data\":\"aw:on\"},"
+        "{\"text\":\"🏠 Вимк (VPN)\",\"callback_data\":\"aw:off\"},"
+        "{\"text\":\"🤖 Авто\",\"callback_data\":\"aw:auto\"}],"
+        "[{\"text\":\"300 Вт\",\"callback_data\":\"aw:300\"},"
+        "{\"text\":\"450 Вт\",\"callback_data\":\"aw:450\"},"
+        "{\"text\":\"700 Вт\",\"callback_data\":\"aw:700\"},"
+        "{\"text\":\"1000 Вт\",\"callback_data\":\"aw:1000\"}]"
+        "]}";
+
+    constexpr const char *KB_AWAY_QUICK =
+        "{\"inline_keyboard\":["
+        "[{\"text\":\"💻 Я по VPN — вимкнути\",\"callback_data\":\"aw:off\"},"
+        "{\"text\":\"⚡ Поріг 700 Вт\",\"callback_data\":\"aw:700\"}]"
+        "]}";
 }
 
 TelegramBot::TelegramBot(MustInverter &inverter, SettingsManager &settings)
@@ -26,8 +49,6 @@ TelegramBot::TelegramBot(MustInverter &inverter, SettingsManager &settings)
 
 void TelegramBot::begin()
 {
-    // Dedicated task on Core 0 (Wi-Fi core) with 10 KB stack for mbedTLS.
-    // Intentionally NOT registered on esp_task_wdt so ISP outages never reboot ESP32.
     xTaskCreatePinnedToCore(
         taskEntry,
         "TelegramTask",
@@ -85,7 +106,6 @@ void TelegramBot::taskEntry(void *param)
 
 void TelegramBot::taskLoop()
 {
-    // Short boot grace period so Modbus and NTP settle before first check
     vTaskDelay(pdMS_TO_TICKS(3000));
 
     for (;;)
@@ -113,10 +133,9 @@ void TelegramBot::taskLoop()
             continue;
         }
 
-        // Manual test message works even if tgEnabled is toggled off (for setup verification)
         if (testRequested_.exchange(false))
         {
-            broadcast(cfg, "✅ Тестове повідомлення від MUST Inverter Monitor!\n\n" + buildStatusMessage(cfg), false);
+            broadcast(cfg, "✅ Тестове повідомлення від MUST Inverter Monitor!\n\n" + buildStatusMessage(cfg), false, KB_STATUS);
         }
 
         if (!cfg.tgEnabled)
@@ -135,8 +154,8 @@ void TelegramBot::taskLoop()
         const uint32_t nowMs = millis();
         if ((nowMs - lastPollMs_) >= POLL_UPDATES_MS)
         {
-            lastPollMs_ = nowMs;
             pollUpdates(cfg);
+            lastPollMs_ = millis();
         }
 
         vTaskDelay(pdMS_TO_TICKS(500));
@@ -158,9 +177,7 @@ size_t TelegramBot::parseChatIds(const char *csv, int64_t *out, size_t maxCount)
         char *endPtr = nullptr;
         const long long id = strtoll(p, &endPtr, 10);
         if (endPtr != p && id != 0)
-        {
             out[count++] = static_cast<int64_t>(id);
-        }
         if (endPtr == p)
         {
             while (*p != '\0' && *p != ',' && *p != ';' && *p != ' ')
@@ -189,21 +206,15 @@ bool TelegramBot::isChatAllowed(const char *csv, int64_t chatId)
 bool TelegramBot::isQuietHour(const AppSettings &cfg)
 {
     if (cfg.tgQuietStart == cfg.tgQuietEnd)
-    {
         return false;
-    }
     time_t now = time(nullptr);
     if (now < static_cast<time_t>(MIN_VALID_EPOCH))
-    {
         return false;
-    }
     struct tm tmLocal{};
     localtime_r(&now, &tmLocal);
     const uint8_t h = static_cast<uint8_t>(tmLocal.tm_hour);
     if (cfg.tgQuietStart < cfg.tgQuietEnd)
-    {
         return (h >= cfg.tgQuietStart && h < cfg.tgQuietEnd);
-    }
     return (h >= cfg.tgQuietStart || h < cfg.tgQuietEnd);
 }
 
@@ -216,17 +227,25 @@ String TelegramBot::fmtDuration(uint32_t sec)
     const uint32_t m = mins % 60;
     char buf[32];
     if (h > 0)
-    {
         snprintf(buf, sizeof(buf), "%lu год %lu хв", static_cast<unsigned long>(h), static_cast<unsigned long>(m));
-    }
     else
-    {
         snprintf(buf, sizeof(buf), "%lu хв", static_cast<unsigned long>(m));
-    }
     return String(buf);
 }
 
-bool TelegramBot::sendMessage(const AppSettings &cfg, int64_t chatId, const String &text, bool silent)
+String TelegramBot::fmtEtaClock(uint32_t etaEpoch)
+{
+    if (etaEpoch < MIN_VALID_EPOCH)
+        return "";
+    time_t ts = static_cast<time_t>(etaEpoch);
+    struct tm tmLocal{};
+    localtime_r(&ts, &tmLocal);
+    char buf[20];
+    snprintf(buf, sizeof(buf), " (до %02d:%02d)", tmLocal.tm_hour, tmLocal.tm_min);
+    return String(buf);
+}
+
+bool TelegramBot::sendMessage(const AppSettings &cfg, int64_t chatId, const String &text, bool silent, const char *replyMarkupJson)
 {
     if (paused_.load() || WiFi.status() != WL_CONNECTED)
         return false;
@@ -254,6 +273,8 @@ bool TelegramBot::sendMessage(const AppSettings &cfg, int64_t chatId, const Stri
     body["chat_id"] = chatId;
     body["text"] = text;
     body["disable_notification"] = silent;
+    if (replyMarkupJson && replyMarkupJson[0] != '\0')
+        body["reply_markup"] = serialized(replyMarkupJson);
 
     String payload;
     serializeJson(body, payload);
@@ -274,7 +295,80 @@ bool TelegramBot::sendMessage(const AppSettings &cfg, int64_t chatId, const Stri
     return false;
 }
 
-void TelegramBot::broadcast(const AppSettings &cfg, const String &text, bool silent)
+bool TelegramBot::editMessageText(const AppSettings &cfg, int64_t chatId, int64_t msgId, const String &text, const char *replyMarkupJson)
+{
+    if (paused_.load() || WiFi.status() != WL_CONNECTED || msgId <= 0)
+        return false;
+
+    WiFiClientSecure client;
+    client.setInsecure();
+    client.setTimeout(TLS_TIMEOUT_SEC);
+
+    HTTPClient http;
+    http.setConnectTimeout(HTTP_CONNECT_MS);
+    http.setTimeout(HTTP_READ_MS);
+
+    String url = "https://api.telegram.org/bot";
+    url += cfg.tgToken;
+    url += "/editMessageText";
+
+    if (!http.begin(client, url))
+        return false;
+    http.addHeader("Content-Type", "application/json");
+
+    JsonDocument body;
+    body["chat_id"] = chatId;
+    body["message_id"] = msgId;
+    body["text"] = text;
+    if (replyMarkupJson && replyMarkupJson[0] != '\0')
+        body["reply_markup"] = serialized(replyMarkupJson);
+
+    String payload;
+    serializeJson(body, payload);
+
+    const int code = http.POST(payload);
+    http.end();
+    client.stop();
+
+    // HTTP 400 on editMessageText usually means "message is not modified" (same text) — ignore gracefully
+    return (code == 200 || code == 400);
+}
+
+void TelegramBot::answerCallbackQuery(const AppSettings &cfg, const char *cbId, const char *toastText)
+{
+    if (paused_.load() || WiFi.status() != WL_CONNECTED || !cbId || cbId[0] == '\0')
+        return;
+
+    WiFiClientSecure client;
+    client.setInsecure();
+    client.setTimeout(TLS_TIMEOUT_SEC);
+
+    HTTPClient http;
+    http.setConnectTimeout(HTTP_CONNECT_MS);
+    http.setTimeout(HTTP_READ_MS);
+
+    String url = "https://api.telegram.org/bot";
+    url += cfg.tgToken;
+    url += "/answerCallbackQuery";
+
+    if (!http.begin(client, url))
+        return;
+    http.addHeader("Content-Type", "application/json");
+
+    JsonDocument body;
+    body["callback_query_id"] = cbId;
+    if (toastText && toastText[0] != '\0')
+        body["text"] = toastText;
+
+    String payload;
+    serializeJson(body, payload);
+
+    http.POST(payload);
+    http.end();
+    client.stop();
+}
+
+void TelegramBot::broadcast(const AppSettings &cfg, const String &text, bool silent, const char *replyMarkupJson)
 {
     int64_t ids[MAX_CHAT_IDS];
     const size_t n = parseChatIds(cfg.tgChatIds, ids, MAX_CHAT_IDS);
@@ -282,7 +376,7 @@ void TelegramBot::broadcast(const AppSettings &cfg, const String &text, bool sil
     {
         if (paused_.load())
             break;
-        sendMessage(cfg, ids[i], text, silent);
+        sendMessage(cfg, ids[i], text, silent, replyMarkupJson);
     }
 }
 
@@ -311,7 +405,7 @@ void TelegramBot::registerCommands(const AppSettings &cfg)
         "{\"commands\":["
         "{\"command\":\"status\",\"description\":\"Поточний стан інвертора та АКБ\"},"
         "{\"command\":\"today\",\"description\":\"Статистика та вартість за сьогодні\"},"
-        "{\"command\":\"away\",\"description\":\"Режим охорони навантаження (вкл/викл або Ват)\"},"
+        "{\"command\":\"away\",\"description\":\"Меню керування режимом Away\"},"
         "{\"command\":\"help\",\"description\":\"Довідка по командах\"}"
         "]}";
 
@@ -320,9 +414,7 @@ void TelegramBot::registerCommands(const AppSettings &cfg)
     client.stop();
 
     if (code == 200)
-    {
         commandsRegistered_ = true;
-    }
 }
 
 void TelegramBot::pollUpdates(const AppSettings &cfg)
@@ -340,16 +432,16 @@ void TelegramBot::pollUpdates(const AppSettings &cfg)
 
     String url = "https://api.telegram.org/bot";
     url += cfg.tgToken;
-    url += "/getUpdates?timeout=0&allowed_updates=%5B%22message%22%5D";
-
     if (!offsetSynced_)
     {
-        url += "&offset=-1&limit=1";
+        url += "/getUpdates?timeout=0&allowed_updates=%5B%22message%22%2C%22callback_query%22%5D&offset=-1&limit=1";
     }
     else
     {
-        char offBuf[32];
-        snprintf(offBuf, sizeof(offBuf), "&offset=%lld&limit=5", static_cast<long long>(nextUpdateId_));
+        char offBuf[144];
+        snprintf(offBuf, sizeof(offBuf),
+                 "/getUpdates?timeout=8&allowed_updates=%%5B%%22message%%22%%2C%%22callback_query%%22%%5D&offset=%lld&limit=5",
+                 static_cast<long long>(nextUpdateId_));
         url += offBuf;
     }
 
@@ -380,12 +472,14 @@ void TelegramBot::pollUpdates(const AppSettings &cfg)
     filter["result"][0]["update_id"] = true;
     filter["result"][0]["message"]["chat"]["id"] = true;
     filter["result"][0]["message"]["text"] = true;
+    filter["result"][0]["callback_query"]["id"] = true;
+    filter["result"][0]["callback_query"]["data"] = true;
+    filter["result"][0]["callback_query"]["message"]["chat"]["id"] = true;
+    filter["result"][0]["callback_query"]["message"]["message_id"] = true;
 
     JsonDocument doc;
     if (deserializeJson(doc, resp, DeserializationOption::Filter(filter)) != DeserializationError::Ok)
-    {
         return;
-    }
     if (!(doc["ok"] | false))
         return;
 
@@ -408,20 +502,93 @@ void TelegramBot::pollUpdates(const AppSettings &cfg)
         if (uid >= nextUpdateId_)
             nextUpdateId_ = uid + 1;
 
+        JsonObject cb = upd["callback_query"];
+        if (!cb.isNull())
+        {
+            const int64_t chatId = cb["message"]["chat"]["id"].as<int64_t>();
+            const int64_t msgId = cb["message"]["message_id"].as<int64_t>();
+            const char *cbId = cb["id"] | "";
+            const char *cbData = cb["data"] | "";
+            if (isChatAllowed(cfg.tgChatIds, chatId) && cbData[0] != '\0')
+                handleCallback(cfg, chatId, msgId, cbId, String(cbData));
+            continue;
+        }
+
         JsonObject msg = upd["message"];
         if (msg.isNull())
             continue;
 
         const int64_t chatId = msg["chat"]["id"].as<int64_t>();
         const char *txt = msg["text"] | "";
-        if (txt[0] == '\0')
+        if (txt[0] == '\0' || !isChatAllowed(cfg.tgChatIds, chatId))
             continue;
 
-        if (!isChatAllowed(cfg.tgChatIds, chatId))
-        {
-            continue;
-        }
         handleCommand(cfg, chatId, String(txt));
+    }
+}
+
+void TelegramBot::handleCallback(const AppSettings &cfg, int64_t chatId, int64_t msgId, const char *cbId, const String &data)
+{
+    if (data == "st:ref")
+    {
+        answerCallbackQuery(cfg, cbId, "Оновлено");
+        editMessageText(cfg, chatId, msgId, buildStatusMessage(cfg), KB_STATUS);
+        return;
+    }
+
+    if (data == "aw:menu")
+    {
+        answerCallbackQuery(cfg, cbId, nullptr);
+        sendMessage(cfg, chatId, buildAwayMenuMessage(), false, KB_AWAY);
+        return;
+    }
+
+    if (data == "aw:on")
+    {
+        settings_.setAway(true, 0);
+        awayHighSinceMs_ = 0;
+        lastAwayAlertMs_ = 0;
+        lastEffectiveAway_ = settings_.getAwayState().effectiveAway;
+        answerCallbackQuery(cfg, cbId, "Away УВІМКНЕНО");
+        editMessageText(cfg, chatId, msgId, buildAwayMenuMessage(), KB_AWAY);
+    }
+    else if (data == "aw:off")
+    {
+        settings_.setAway(false, 0);
+        awayHighSinceMs_ = 0;
+        lastAwayAlertMs_ = 0;
+        lastEffectiveAway_ = settings_.getAwayState().effectiveAway;
+        answerCallbackQuery(cfg, cbId, "Away ВИМКНЕНО");
+        editMessageText(cfg, chatId, msgId, buildAwayMenuMessage(), KB_AWAY);
+    }
+    else if (data == "aw:auto")
+    {
+        settings_.clearAwayOverride();
+        awayHighSinceMs_ = 0;
+        lastAwayAlertMs_ = 0;
+        const AwayRuntimeState st = settings_.getAwayState();
+        lastEffectiveAway_ = st.effectiveAway;
+        answerCallbackQuery(cfg, cbId, st.autoEnabled ? "Повернуто в Авто" : "Авто вимкнено в /settings");
+        editMessageText(cfg, chatId, msgId, buildAwayMenuMessage(), KB_AWAY);
+    }
+    else if (data.startsWith("aw:"))
+    {
+        const long parsedW = data.substring(3).toInt();
+        if (parsedW >= 50 && parsedW <= 10000)
+        {
+            settings_.setAway(true, static_cast<uint16_t>(parsedW));
+            awayHighSinceMs_ = 0;
+            lastAwayAlertMs_ = 0;
+            lastEffectiveAway_ = settings_.getAwayState().effectiveAway;
+            char toast[40];
+            snprintf(toast, sizeof(toast), "Away УВІМК (>%ld Вт)", parsedW);
+            answerCallbackQuery(cfg, cbId, toast);
+            editMessageText(cfg, chatId, msgId, buildAwayMenuMessage(), KB_AWAY);
+        }
+        else
+        {
+            answerCallbackQuery(cfg, cbId, nullptr);
+        }
     }
 }
 
@@ -432,7 +599,6 @@ void TelegramBot::handleCommand(const AppSettings &cfg, int64_t chatId, const St
     if (!text.startsWith("/"))
         return;
 
-    // Split command and optional argument, strip @BotName suffix
     String cmd = text;
     String arg = "";
     const int sp = text.indexOf(' ');
@@ -444,14 +610,12 @@ void TelegramBot::handleCommand(const AppSettings &cfg, int64_t chatId, const St
     }
     const int at = cmd.indexOf('@');
     if (at > 0)
-    {
         cmd = cmd.substring(0, at);
-    }
     cmd.toLowerCase();
 
     if (cmd == "/status")
     {
-        sendMessage(cfg, chatId, buildStatusMessage(cfg), false);
+        sendMessage(cfg, chatId, buildStatusMessage(cfg), false, KB_STATUS);
     }
     else if (cmd == "/today")
     {
@@ -459,58 +623,50 @@ void TelegramBot::handleCommand(const AppSettings &cfg, int64_t chatId, const St
     }
     else if (cmd == "/away")
     {
+        // No arguments -> show interactive inline menu
+        if (arg.length() == 0)
+        {
+            sendMessage(cfg, chatId, buildAwayMenuMessage(), false, KB_AWAY);
+            return;
+        }
+
         String argLow = arg;
         argLow.toLowerCase();
 
-        bool newState = !cfg.awayEnabled;
-        uint16_t newW = 0;
-
-        if (argLow == "on" || argLow == "1")
+        if (argLow == "auto")
         {
-            newState = true;
+            settings_.clearAwayOverride();
+        }
+        else if (argLow == "on" || argLow == "1")
+        {
+            settings_.setAway(true, 0);
         }
         else if (argLow == "off" || argLow == "0")
         {
-            newState = false;
+            settings_.setAway(false, 0);
         }
-        else if (arg.length() > 0)
+        else
         {
             const long parsedW = arg.toInt();
             if (parsedW >= 50 && parsedW <= 10000)
             {
-                newState = true;
-                newW = static_cast<uint16_t>(parsedW);
+                settings_.setAway(true, static_cast<uint16_t>(parsedW));
             }
             else
             {
-                sendMessage(cfg, chatId, "⚠️ Вкажи поріг від 50 до 10000 Вт (напр. /away 500) або on/off.", false);
+                sendMessage(cfg, chatId, "⚠️ Вкажи поріг 50–10000 Вт або натисни кнопку нижче:", false, KB_AWAY);
                 return;
             }
         }
 
-        settings_.setAway(newState, newW);
         awayHighSinceMs_ = 0;
         lastAwayAlertMs_ = 0;
-
-        const AppSettings updated = settings_.get();
-        char buf[192];
-        if (updated.awayEnabled)
-        {
-            snprintf(buf, sizeof(buf),
-                     "🚪 Режим «Пішов з дому» УВІМКНЕНО\n"
-                     "Тривога при навантаженні > %u Вт довше %u хв.",
-                     static_cast<unsigned>(updated.awayMaxLoadW),
-                     static_cast<unsigned>(updated.awayDelayMin));
-        }
-        else
-        {
-            snprintf(buf, sizeof(buf), "🏠 Режим «Пішов з дому» ВИМКНЕНО.");
-        }
-        sendMessage(updated, chatId, String(buf), false);
+        lastEffectiveAway_ = settings_.getAwayState().effectiveAway;
+        sendMessage(cfg, chatId, buildAwayMenuMessage(), false, KB_AWAY);
     }
     else if (cmd == "/start" || cmd == "/help")
     {
-        sendMessage(cfg, chatId, buildHelpMessage(cfg), false);
+        sendMessage(cfg, chatId, buildHelpMessage(cfg), false, KB_STATUS);
     }
 }
 
@@ -518,10 +674,10 @@ void TelegramBot::checkAlerts(const AppSettings &cfg)
 {
     const InverterTelemetry t = inverter_.getSnapshot();
     const TrackerSnapshot s = inverter_.getTrackerSnapshot();
+    const AwayRuntimeState away = settings_.getAwayState();
     const uint32_t nowMs = millis();
     const bool silent = isQuietHour(cfg);
 
-    // 1. RS485 offline / recovery detection
     if (!t.valid)
     {
         if (baselineReady_)
@@ -546,17 +702,11 @@ void TelegramBot::checkAlerts(const AppSettings &cfg)
     }
     rs485LostSinceMs_ = 0;
 
-    const bool onBatt = (t.workState == 2);
-
-    // Initialize baseline on first valid telemetry without firing boot spam
     if (!baselineReady_)
     {
         baselineReady_ = true;
-        confirmedOnBatt_ = onBatt;
-        pendingOnBatt_ = onBatt;
-        outageStartMs_ = nowMs;
-        outageStartDisWh_ = s.today.battDischargeWh;
-        outageStartYmd_ = s.today.yyyymmdd;
+        confirmedOnBatt_ = s.onBattery;
+        lastEffectiveAway_ = away.effectiveAway;
         if (t.bmsValid && t.bmsSoc >= 0)
         {
             if (cfg.tgLowSoc1 > 0 && t.bmsSoc <= cfg.tgLowSoc1)
@@ -574,73 +724,46 @@ void TelegramBot::checkAlerts(const AppSettings &cfg)
         return;
     }
 
-    // 2. Grid Lost / Restored with 10s debounce
-    if (onBatt != confirmedOnBatt_)
+    if (s.onBattery != confirmedOnBatt_)
     {
-        if (pendingOnBatt_ != onBatt)
+        confirmedOnBatt_ = s.onBattery;
+        if (s.onBattery)
         {
-            pendingOnBatt_ = onBatt;
-            pendingModeSinceMs_ = nowMs;
-        }
-        else if ((nowMs - pendingModeSinceMs_) >= GRID_DEBOUNCE_MS)
-        {
-            confirmedOnBatt_ = onBatt;
-            if (onBatt)
-            {
-                outageStartMs_ = pendingModeSinceMs_;
-                outageStartDisWh_ = s.today.battDischargeWh;
-                outageStartYmd_ = s.today.yyyymmdd;
-
-                String msg = "⚡ Зникло світло (перехід на АКБ)\n";
-                char buf[160];
-                if (t.bmsValid && t.bmsSoc >= 0)
-                {
-                    snprintf(buf, sizeof(buf), "🔋 Заряд: %d%% (%.1f В)\n", t.bmsSoc, t.batteryVoltage);
-                }
-                else
-                {
-                    snprintf(buf, sizeof(buf), "🔋 Напруга АКБ: %.1f В\n", t.batteryVoltage);
-                }
-                msg += buf;
-                snprintf(buf, sizeof(buf), "🏠 Навантаження: %d Вт (%u%%)", t.loadPowerW, t.loadPercent);
-                msg += buf;
-                if (s.estDirection < 0 && s.estMinutes > 0)
-                {
-                    msg += "\n⏳ Прогноз: ~" + fmtDuration(static_cast<uint32_t>(s.estMinutes) * 60);
-                }
-                broadcast(cfg, msg, silent);
-            }
+            String msg = "⚡ Зникло світло (перехід на АКБ)\n";
+            char buf[160];
+            if (t.bmsValid && t.bmsSoc >= 0)
+                snprintf(buf, sizeof(buf), "🔋 Заряд: %d%% (%.1f В)\n", t.bmsSoc, t.batteryVoltage);
             else
+                snprintf(buf, sizeof(buf), "🔋 Напруга АКБ: %.1f В\n", t.batteryVoltage);
+            msg += buf;
+            snprintf(buf, sizeof(buf), "🏠 Навантаження: %d Вт (%u%%)", t.loadPowerW, t.loadPercent);
+            msg += buf;
+            if (s.estDirection < 0 && s.estMinutes > 0)
             {
-                const uint32_t durSec = (nowMs - outageStartMs_) / 1000;
-                String msg = "✅ Світло зʼявилося!\n";
-                msg += "⏱ Без світла: " + fmtDuration(durSec) + "\n";
-                char buf[160];
-                if (t.bmsValid && t.bmsSoc >= 0)
-                {
-                    snprintf(buf, sizeof(buf), "🔋 Заряд: %d%% (%.1f В)", t.bmsSoc, t.batteryVoltage);
-                }
-                else
-                {
-                    snprintf(buf, sizeof(buf), "🔋 Напруга АКБ: %.1f В", t.batteryVoltage);
-                }
-                msg += buf;
-                if (outageStartYmd_ == s.today.yyyymmdd && s.today.battDischargeWh > outageStartDisWh_ + 5.0f)
-                {
-                    const float usedKwh = (s.today.battDischargeWh - outageStartDisWh_) / 1000.0f;
-                    snprintf(buf, sizeof(buf), "\n📉 Витрачено з АКБ: ~%.2f кВт·год", usedKwh);
-                    msg += buf;
-                }
-                broadcast(cfg, msg, silent);
+                msg += "\n⏳ Прогноз: ~" + fmtDuration(static_cast<uint32_t>(s.estMinutes) * 60) +
+                       fmtEtaClock(s.estEtaEpoch);
             }
+            broadcast(cfg, msg, silent);
+        }
+        else
+        {
+            String msg = "✅ Світло зʼявилося!\n";
+            msg += "⏱ Без світла: " + fmtDuration(s.lastOutageSec) + "\n";
+            char buf[160];
+            if (t.bmsValid && t.bmsSoc >= 0)
+                snprintf(buf, sizeof(buf), "🔋 Заряд: %d%% (%.1f В)", t.bmsSoc, t.batteryVoltage);
+            else
+                snprintf(buf, sizeof(buf), "🔋 Напруга АКБ: %.1f В", t.batteryVoltage);
+            msg += buf;
+            if (s.lastOutageDisWh > 5.0f)
+            {
+                snprintf(buf, sizeof(buf), "\n📉 Витрачено з АКБ: ~%.2f кВт·год", s.lastOutageDisWh / 1000.0f);
+                msg += buf;
+            }
+            broadcast(cfg, msg, silent);
         }
     }
-    else
-    {
-        pendingOnBatt_ = confirmedOnBatt_;
-    }
 
-    // 3. Battery SOC thresholds (with +5% hysteresis) + 100% charged notice
     if (t.bmsValid && t.bmsSoc >= 0)
     {
         const uint8_t soc = static_cast<uint8_t>(t.bmsSoc);
@@ -665,7 +788,7 @@ void TelegramBot::checkAlerts(const AppSettings &cfg)
                 snprintf(buf, sizeof(buf),
                          "🚨 КРИТИЧНИЙ ЗАРЯД АКБ: %u%% (%.1f В)\n🏠 Навантаження: %d Вт",
                          soc, t.batteryVoltage, t.loadPowerW);
-                broadcast(cfg, String(buf), false); // Always loud
+                broadcast(cfg, String(buf), false);
             }
             else if (lowSoc2Sent_ && soc >= cfg.tgLowSoc2 + SOC_HYSTERESIS)
             {
@@ -685,7 +808,8 @@ void TelegramBot::checkAlerts(const AppSettings &cfg)
                 String msg(buf);
                 if (s.estDirection < 0 && s.estMinutes > 0)
                 {
-                    msg += "\n⏳ Прогноз: ~" + fmtDuration(static_cast<uint32_t>(s.estMinutes) * 60);
+                    msg += "\n⏳ Прогноз: ~" + fmtDuration(static_cast<uint32_t>(s.estMinutes) * 60) +
+                           fmtEtaClock(s.estEtaEpoch);
                 }
                 broadcast(cfg, msg, silent);
             }
@@ -696,7 +820,6 @@ void TelegramBot::checkAlerts(const AppSettings &cfg)
         }
     }
 
-    // 4. Inverter Faults (always loud)
     if (t.faultValid)
     {
         const bool hasErr = (t.errorMask[0] || t.errorMask[1] || t.errorMask[2]);
@@ -718,7 +841,6 @@ void TelegramBot::checkAlerts(const AppSettings &cfg)
         }
     }
 
-    // 5. Overheat (always loud)
     const int16_t maxRadC = (t.acRadiatorTempC > t.dcRadiatorTempC) ? t.acRadiatorTempC : t.dcRadiatorTempC;
     if (!overheatSent_ && (maxRadC >= OVERHEAT_RAD_C || t.transformerTempC >= OVERHEAT_TR_C))
     {
@@ -734,7 +856,6 @@ void TelegramBot::checkAlerts(const AppSettings &cfg)
         overheatSent_ = false;
     }
 
-    // 6. Overload > 85% for 30s (always loud)
     if (t.loadPercent >= 85)
     {
         if (overloadSinceMs_ == 0)
@@ -757,10 +878,32 @@ void TelegramBot::checkAlerts(const AppSettings &cfg)
         overloadSinceMs_ = 0;
     }
 
-    // 7. Away Mode Watchdog (always loud)
-    if (cfg.awayEnabled)
+    if (away.effectiveAway != lastEffectiveAway_)
     {
-        if (t.loadPowerW >= static_cast<int16_t>(cfg.awayMaxLoadW))
+        lastEffectiveAway_ = away.effectiveAway;
+        awayHighSinceMs_ = 0;
+        lastAwayAlertMs_ = 0;
+        if (away.autoEnabled && away.overrideMode == AwayOverride::None)
+        {
+            char buf[200];
+            if (away.effectiveAway)
+            {
+                snprintf(buf, sizeof(buf),
+                         "🚪 Auto-Away УВІМК (телефон поза Wi-Fi)\nПоріг: >%u Вт / %u хв",
+                         static_cast<unsigned>(away.maxLoadW),
+                         static_cast<unsigned>(away.delayMin));
+                broadcast(cfg, String(buf), true, KB_AWAY_QUICK);
+            }
+            else
+            {
+                broadcast(cfg, "🏠 Auto-Away ВИМК (повернення додому)", true);
+            }
+        }
+    }
+
+    if (away.effectiveAway)
+    {
+        if (t.loadPowerW >= static_cast<int16_t>(away.maxLoadW))
         {
             if (awayHighSinceMs_ == 0)
             {
@@ -768,7 +911,7 @@ void TelegramBot::checkAlerts(const AppSettings &cfg)
             }
             else
             {
-                const uint32_t delayMs = static_cast<uint32_t>(cfg.awayDelayMin) * 60000UL;
+                const uint32_t delayMs = static_cast<uint32_t>(away.delayMin) * 60000UL;
                 if ((nowMs - awayHighSinceMs_) >= delayMs &&
                     (lastAwayAlertMs_ == 0 || (nowMs - lastAwayAlertMs_) >= AWAY_COOLDOWN_MS))
                 {
@@ -781,15 +924,15 @@ void TelegramBot::checkAlerts(const AppSettings &cfg)
                              "⏱ Тримається: %s\n"
                              "🔋 АКБ: %d%% | %s",
                              t.loadPowerW,
-                             static_cast<unsigned>(cfg.awayMaxLoadW),
+                             static_cast<unsigned>(away.maxLoadW),
                              fmtDuration(heldSec).c_str(),
                              t.bmsValid ? t.bmsSoc : -1,
                              confirmedOnBatt_ ? "Від батареї" : "Від мережі");
-                    broadcast(cfg, String(buf), false);
+                    broadcast(cfg, String(buf), false, KB_AWAY_QUICK);
                 }
             }
         }
-        else if (t.loadPowerW + 30 < static_cast<int16_t>(cfg.awayMaxLoadW))
+        else if (t.loadPowerW + 30 < static_cast<int16_t>(away.maxLoadW))
         {
             awayHighSinceMs_ = 0;
         }
@@ -801,41 +944,67 @@ void TelegramBot::checkAlerts(const AppSettings &cfg)
     }
 }
 
+String TelegramBot::buildAwayMenuMessage() const
+{
+    const AwayRuntimeState st = settings_.getAwayState();
+    const char *srcStr = "ручний";
+    if (st.autoEnabled)
+    {
+        if (st.overrideMode == AwayOverride::ForceOn)
+            srcStr = "авто (ручн. УВІМК до повернення)";
+        else if (st.overrideMode == AwayOverride::ForceOff)
+            srcStr = "авто (VPN override — ВИМК до повернення)";
+        else
+            srcStr = st.presenceKnown ? (st.presenceHome ? "авто (телефон вдома)" : "авто (телефон поза Wi-Fi)")
+                                      : "авто (очікування сигналу роутера)";
+    }
+
+    char buf[340];
+    snprintf(buf, sizeof(buf),
+             "%s Режим «Пішов з дому»: %s\n"
+             "📡 Джерело: %s\n"
+             "⚡ Поріг тривоги: >%u Вт довше %u хв",
+             st.effectiveAway ? "🚪" : "🏠",
+             st.effectiveAway ? "УВІМКНЕНО" : "ВИМКНЕНО",
+             srcStr,
+             static_cast<unsigned>(st.maxLoadW),
+             static_cast<unsigned>(st.delayMin));
+    return String(buf);
+}
+
 String TelegramBot::buildStatusMessage(const AppSettings &cfg) const
 {
     const InverterTelemetry t = inverter_.getSnapshot();
     const TrackerSnapshot s = inverter_.getTrackerSnapshot();
 
     if (!t.valid)
-    {
         return "⚠️ Немає звʼязку з інвертором по RS485.";
-    }
 
     String out;
-    out.reserve(360);
+    out.reserve(400);
     char buf[160];
 
-    const char *modeIcon = (t.workState == 2) ? "🟡 Від батареї" : "🟢 Від мережі";
+    const char *modeIcon = s.onBattery ? "🟡 Від батареї" : "🟢 Від мережі";
     snprintf(buf, sizeof(buf), "%s (%s)\n", modeIcon, fmtDuration(s.modeDurationSec).c_str());
     out += buf;
 
+    const char *battDir = (t.batteryPowerW > 15) ? "заряд" : (t.batteryPowerW < -15 ? "розряд" : "очік.");
+    const int absBattW = (t.batteryPowerW < 0) ? -t.batteryPowerW : t.batteryPowerW;
     if (t.bmsValid && t.bmsSoc >= 0)
-    {
-        snprintf(buf, sizeof(buf), "🔋 АКБ: %d%% | %.1f В | %d Вт\n", t.bmsSoc, t.batteryVoltage, t.batteryPowerW);
-    }
+        snprintf(buf, sizeof(buf), "🔋 АКБ: %d%% | %.1f В | %s %d Вт\n", t.bmsSoc, t.batteryVoltage, battDir, absBattW);
     else
-    {
-        snprintf(buf, sizeof(buf), "🔋 АКБ: %.1f В | %d Вт\n", t.batteryVoltage, t.batteryPowerW);
-    }
+        snprintf(buf, sizeof(buf), "🔋 АКБ: %.1f В | %s %d Вт\n", t.batteryVoltage, battDir, absBattW);
     out += buf;
 
     if (s.estDirection < 0 && s.estMinutes > 0)
     {
-        out += "⏳ Залишилось: ~" + fmtDuration(static_cast<uint32_t>(s.estMinutes) * 60) + "\n";
+        out += "⏳ Залишилось: ~" + fmtDuration(static_cast<uint32_t>(s.estMinutes) * 60) +
+               fmtEtaClock(s.estEtaEpoch) + "\n";
     }
     else if (s.estDirection > 0 && s.estMinutes > 0)
     {
-        out += "⏳ До 100%: ~" + fmtDuration(static_cast<uint32_t>(s.estMinutes) * 60) + "\n";
+        out += "⏳ До 100%: ~" + fmtDuration(static_cast<uint32_t>(s.estMinutes) * 60) +
+               fmtEtaClock(s.estEtaEpoch) + "\n";
     }
 
     snprintf(buf, sizeof(buf), "🏠 Навантаження: %d Вт (%u%%)\n", t.loadPowerW, t.loadPercent);
@@ -849,13 +1018,17 @@ String TelegramBot::buildStatusMessage(const AppSettings &cfg) const
     snprintf(buf, sizeof(buf), "🌡 Температура: %d°C (Тр: %d°C)\n", maxRadC, t.transformerTempC);
     out += buf;
 
-    if (cfg.awayEnabled)
+    const AwayRuntimeState away = settings_.getAwayState();
+    if (away.effectiveAway)
     {
-        snprintf(buf, sizeof(buf), "🚪 Away: УВІМК (>%u Вт / %u хв)", cfg.awayMaxLoadW, cfg.awayDelayMin);
+        snprintf(buf, sizeof(buf), "🚪 Away: УВІМК%s (>%u Вт / %u хв)",
+                 away.autoEnabled ? (away.overrideMode == AwayOverride::ForceOn ? " [ручн.]" : " [авто]") : "",
+                 away.maxLoadW, away.delayMin);
     }
     else
     {
-        snprintf(buf, sizeof(buf), "🏠 Away: вимкнено");
+        snprintf(buf, sizeof(buf), "🏠 Away: вимкнено%s",
+                 away.autoEnabled ? (away.overrideMode == AwayOverride::ForceOff ? " [VPN override]" : " [авто]") : "");
     }
     out += buf;
     return out;
@@ -899,20 +1072,20 @@ String TelegramBot::buildTodayMessage(const AppSettings &cfg) const
 
 String TelegramBot::buildHelpMessage(const AppSettings &cfg) const
 {
-    char buf[340];
+    const AwayRuntimeState away = settings_.getAwayState();
+    char buf[640];
     snprintf(buf, sizeof(buf),
              "🤖 MUST Inverter Bot\n\n"
-             "/status — поточний стан інвертора\n"
+             "/status — стан інвертора (з кнопками)\n"
              "/today — підсумок енергії та вартості\n"
-             "/away — вкл/викл режим «Пішов з дому»\n"
-             "/away 500 — увімкнути Away з порогом 500 Вт\n\n"
+             "/away — меню керування режимом Away\n\n"
              "Поточні налаштування:\n"
              "• Поріг АКБ: %u%% / %u%%\n"
              "• Тихі години: %02u:00–%02u:00\n"
              "• Away: %s (>%u Вт, %u хв)",
              cfg.tgLowSoc1, cfg.tgLowSoc2,
              cfg.tgQuietStart, cfg.tgQuietEnd,
-             cfg.awayEnabled ? "УВІМК" : "вимк",
-             cfg.awayMaxLoadW, cfg.awayDelayMin);
+             away.effectiveAway ? "УВІМК" : "вимк",
+             away.maxLoadW, away.delayMin);
     return String(buf);
 }
