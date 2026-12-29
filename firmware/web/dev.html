@@ -59,6 +59,7 @@
     <div class="kv"><span>Last RX hex</span><span id="dHex" class="mono">--</span></div>
     <div class="kv"><span>NTP / RSSI / Uptime / Heap</span><span id="dSys" class="mono">--</span></div>
     <div class="kv"><span>Telegram (Sent / Err)</span><span id="dTg" class="mono">--</span></div>
+    <div class="kv"><span>Presence (OpenWrt)</span><span id="dPres" class="mono">--</span></div>
   </section>
 
   <section class="panel">
@@ -144,6 +145,15 @@ async function fetchTelemetry() {
     $('dHex').textContent = d.last_rx_hex || '(empty)';
     $('dSys').textContent = `${d.time_synced ? 'NTP OK' : 'No NTP'} / ${d.rssi} dBm / ${d.uptime_s}s / ${Math.round(d.free_heap / 1024)} KB`;
     $('dTg').textContent = `${d.tg_sent || 0} / ${d.tg_err || 0}` + (d.tg_last_err ? ` (${d.tg_last_err})` : '');
+    if (!d.away_auto) {
+      $('dPres').textContent = 'auto disabled';
+    } else if (!d.presence_known) {
+      $('dPres').textContent = 'waiting for router...';
+    } else {
+      const ov = d.away_override === 1 ? ' [FORCE ON]' : (d.away_override === 2 ? ' [VPN OFF]' : '');
+      const age = d.presence_age_s >= 0 ? `${d.presence_age_s}s ago` : '?';
+      $('dPres').textContent = `${d.presence_home ? 'HOME' : 'AWAY'} (${age})${ov}`;
+    }
   } catch (_) {
     $('connBadge').textContent = 'WEB ERR';
     $('connBadge').className = 'pill err';

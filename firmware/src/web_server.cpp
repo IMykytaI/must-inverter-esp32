@@ -635,6 +635,9 @@ void MonitorWebServer::handleTelemetry()
     doc["presence_known"] = away.presenceKnown;
     doc["presence_home"] = away.presenceHome;
     doc["away_override"] = static_cast<uint8_t>(away.overrideMode);
+    doc["presence_age_s"] = away.presenceKnown
+                                ? static_cast<int32_t>((millis() - away.lastSeenMs) / 1000)
+                                : -1;
 
     doc["tg_sent"] = tg.sentCount;
     doc["tg_err"] = tg.errCount;
