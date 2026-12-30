@@ -3,11 +3,22 @@
 #include <WiFiClientSecure.h>
 #include <HTTPClient.h>
 #include <ArduinoJson.h>
+#include <Preferences.h>
+#include <esp_idf_version.h>
+#if ESP_IDF_VERSION >= ESP_IDF_VERSION_VAL(5, 0, 0)
+#include <esp_random.h>
+#else
+#include <esp_system.h>
+#endif
 #include <time.h>
 #include <stdlib.h>
 
 namespace
 {
+    constexpr const char *TG_NVS_NAMESPACE = "must_tg";
+    constexpr const char *TG_NVS_USERS_KEY = "users";
+    constexpr uint8_t TG_STORE_VERSION = 1;
+
     constexpr uint32_t MIN_VALID_EPOCH = 1704067200UL;
     constexpr int HTTP_CONNECT_MS = 5000;
     constexpr int HTTP_READ_MS = 13000;
@@ -17,10 +28,24 @@ namespace
     constexpr int16_t OVERHEAT_TR_C = 75;
     constexpr uint8_t SOC_HYSTERESIS = 5;
 
-    constexpr const char *KB_STATUS =
+    constexpr const char *KB_STATUS_USER =
+        "{\"inline_keyboard\":["
+        "[{\"text\":\"🔄 Оновити\",\"callback_data\":\"st:ref\"}]"
+        "]}";
+
+    constexpr const char *KB_STATUS_ADMIN =
         "{\"inline_keyboard\":["
         "[{\"text\":\"🔄 Оновити\",\"callback_data\":\"st:ref\"},"
-        "{\"text\":\"🚪 Керування Away\",\"callback_data\":\"aw:menu\"}]"
+        "{\"text\":\"🚪 Away\",\"callback_data\":\"aw:menu\"}],"
+        "[{\"text\":\"➕ Запросити\",\"callback_data\":\"inv:menu\"},"
+        "{\"text\":\"👥 Доступ\",\"callback_data\":\"usr:list\"}]"
+        "]}";
+
+    constexpr const char *KB_INVITE_MENU =
+        "{\"inline_keyboard\":["
+        "[{\"text\":\"👤 Лінк для User\",\"callback_data\":\"inv:u\"},"
+        "{\"text\":\"🔑 Лінк для Admin\",\"callback_data\":\"inv:a\"}],"
+        "[{\"text\":\"👥 Список доступу\",\"callback_data\":\"usr:list\"}]"
         "]}";
 
     constexpr const char *KB_AWAY =
@@ -45,10 +70,13 @@ TelegramBot::TelegramBot(MustInverter &inverter, SettingsManager &settings)
     : inverter_(inverter), settings_(settings)
 {
     statusMutex_ = xSemaphoreCreateMutex();
+    dataMutex_ = xSemaphoreCreateMutex();
 }
 
 void TelegramBot::begin()
 {
+    loadUsers();
+
     xTaskCreatePinnedToCore(
         taskEntry,
         "TelegramTask",
@@ -78,6 +106,567 @@ TelegramStatus TelegramBot::getStatus() const
         xSemaphoreGive(statusMutex_);
     }
     return copy;
+}
+
+bool TelegramBot::isAdminRole(TgRole role)
+{
+    return (role == TgRole::Admin || role == TgRole::Owner);
+}
+
+const char *TelegramBot::roleToStr(TgRole role)
+{
+    switch (role)
+    {
+    case TgRole::Owner:
+        return "Owner";
+    case TgRole::Admin:
+        return "Admin";
+    case TgRole::User:
+        return "User";
+    default:
+        return "None";
+    }
+}
+
+const char *TelegramBot::roleIcon(TgRole role)
+{
+    switch (role)
+    {
+    case TgRole::Owner:
+        return "👑";
+    case TgRole::Admin:
+        return "🔑";
+    case TgRole::User:
+        return "👤";
+    default:
+        return "❓";
+    }
+}
+
+const char *TelegramBot::statusKbForRole(TgRole role)
+{
+    return isAdminRole(role) ? KB_STATUS_ADMIN : KB_STATUS_USER;
+}
+
+void TelegramBot::copyUtf8Safe(char *dst, size_t dstSize, const char *src)
+{
+    if (!dst || dstSize == 0)
+        return;
+    if (!src || src[0] == '\0')
+    {
+        dst[0] = '\0';
+        return;
+    }
+
+    size_t len = strlen(src);
+    if (len >= dstSize)
+    {
+        len = dstSize - 1;
+        // Не розриваємо багатобайтовий UTF-8 символ (напр. кирилицю)
+        while (len > 0 && (static_cast<uint8_t>(src[len]) & 0xC0) == 0x80)
+            --len;
+    }
+    memcpy(dst, src, len);
+    dst[len] = '\0';
+}
+
+void TelegramBot::generateHexToken(char *out, size_t byteLen)
+{
+    static constexpr char HEX_CHARS[] = "0123456789abcdef";
+    uint8_t raw[INVITE_TOKEN_BYTES];
+    const size_t n = (byteLen > INVITE_TOKEN_BYTES) ? INVITE_TOKEN_BYTES : byteLen;
+    esp_fill_random(raw, n);
+    for (size_t i = 0; i < n; ++i)
+    {
+        out[i * 2] = HEX_CHARS[(raw[i] >> 4) & 0x0F];
+        out[i * 2 + 1] = HEX_CHARS[raw[i] & 0x0F];
+    }
+    out[n * 2] = '\0';
+}
+
+bool TelegramBot::isValidHexToken(const char *s, size_t expectedLen)
+{
+    if (!s || strlen(s) != expectedLen)
+        return false;
+    for (size_t i = 0; i < expectedLen; ++i)
+    {
+        const char c = s[i];
+        const bool isHex = (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f');
+        if (!isHex)
+            return false;
+    }
+    return true;
+}
+
+bool TelegramBot::constantTimeEq(const char *a, const char *b, size_t len)
+{
+    uint8_t diff = 0;
+    for (size_t i = 0; i < len; ++i)
+        diff |= static_cast<uint8_t>(a[i] ^ b[i]);
+    return diff == 0;
+}
+
+bool TelegramBot::hasOwnerLocked() const
+{
+    for (size_t i = 0; i < userCount_; ++i)
+    {
+        if (static_cast<TgRole>(users_[i].role) == TgRole::Owner)
+            return true;
+    }
+    return false;
+}
+
+int TelegramBot::findUserIndexLocked(int64_t chatId) const
+{
+    for (size_t i = 0; i < userCount_; ++i)
+    {
+        if (users_[i].chatId == chatId)
+            return static_cast<int>(i);
+    }
+    return -1;
+}
+
+bool TelegramBot::saveUsersLocked()
+{
+    TgUserStore store{};
+    store.version = TG_STORE_VERSION;
+    store.count = static_cast<uint8_t>(userCount_);
+    for (size_t i = 0; i < userCount_; ++i)
+        store.entries[i] = users_[i];
+
+    Preferences prefs;
+    if (!prefs.begin(TG_NVS_NAMESPACE, false))
+        return false;
+    const size_t written = prefs.putBytes(TG_NVS_USERS_KEY, &store, sizeof(store));
+    prefs.end();
+    return (written == sizeof(store));
+}
+
+void TelegramBot::loadUsers()
+{
+    bool loadedFromBlob = false;
+    bool needMigrateSave = false;
+
+    if (xSemaphoreTake(dataMutex_, pdMS_TO_TICKS(500)) == pdTRUE)
+    {
+        userCount_ = 0;
+        memset(users_, 0, sizeof(users_));
+
+        Preferences prefs;
+        if (prefs.begin(TG_NVS_NAMESPACE, true))
+        {
+            if (prefs.isKey(TG_NVS_USERS_KEY) &&
+                prefs.getBytesLength(TG_NVS_USERS_KEY) == sizeof(TgUserStore))
+            {
+                TgUserStore store{};
+                if (prefs.getBytes(TG_NVS_USERS_KEY, &store, sizeof(store)) == sizeof(store) &&
+                    store.version == TG_STORE_VERSION &&
+                    store.count <= MAX_USERS)
+                {
+                    for (size_t i = 0; i < store.count; ++i)
+                    {
+                        TgUserEntry e = store.entries[i];
+                        if (e.chatId == 0)
+                            continue;
+                        if (e.role < static_cast<uint8_t>(TgRole::User) ||
+                            e.role > static_cast<uint8_t>(TgRole::Owner))
+                        {
+                            e.role = static_cast<uint8_t>(TgRole::User);
+                        }
+                        e.label[sizeof(e.label) - 1] = '\0';
+                        users_[userCount_++] = e;
+                    }
+                    loadedFromBlob = true;
+                }
+            }
+            prefs.end();
+        }
+
+        // Одноразова міграція зі старого CSV tg_chat_ids (перший стає Owner, решта Admin)
+        if (!loadedFromBlob)
+        {
+            const AppSettings cfg = settings_.get();
+            int64_t ids[MAX_USERS];
+            const size_t n = parseChatIds(cfg.tgChatIds, ids, MAX_USERS);
+            for (size_t i = 0; i < n && userCount_ < MAX_USERS; ++i)
+            {
+                if (findUserIndexLocked(ids[i]) >= 0)
+                    continue;
+                TgUserEntry e{};
+                e.chatId = ids[i];
+                e.role = static_cast<uint8_t>((userCount_ == 0) ? TgRole::Owner : TgRole::Admin);
+                snprintf(e.label, sizeof(e.label), "%s %u",
+                         (userCount_ == 0) ? "Owner" : "Admin",
+                         static_cast<unsigned>(userCount_ + 1));
+                users_[userCount_++] = e;
+            }
+            if (userCount_ > 0)
+                needMigrateSave = true;
+        }
+
+        if (needMigrateSave)
+        {
+            saveUsersLocked();
+            Serial.printf("[TG] Migrated %u chat IDs into NVS '%s'\n",
+                          static_cast<unsigned>(userCount_), TG_NVS_NAMESPACE);
+        }
+        else
+        {
+            Serial.printf("[TG] Loaded %u users from NVS '%s'\n",
+                          static_cast<unsigned>(userCount_), TG_NVS_NAMESPACE);
+        }
+
+        xSemaphoreGive(dataMutex_);
+    }
+}
+
+bool TelegramBot::hasUsers() const
+{
+    bool res = false;
+    if (xSemaphoreTake(dataMutex_, pdMS_TO_TICKS(100)) == pdTRUE)
+    {
+        res = (userCount_ > 0);
+        xSemaphoreGive(dataMutex_);
+    }
+    return res;
+}
+
+bool TelegramBot::hasOwner() const
+{
+    bool res = false;
+    if (xSemaphoreTake(dataMutex_, pdMS_TO_TICKS(100)) == pdTRUE)
+    {
+        res = hasOwnerLocked();
+        xSemaphoreGive(dataMutex_);
+    }
+    return res;
+}
+
+size_t TelegramBot::getUserCount() const
+{
+    size_t res = 0;
+    if (xSemaphoreTake(dataMutex_, pdMS_TO_TICKS(100)) == pdTRUE)
+    {
+        res = userCount_;
+        xSemaphoreGive(dataMutex_);
+    }
+    return res;
+}
+
+String TelegramBot::getBotUsername() const
+{
+    String out;
+    if (xSemaphoreTake(dataMutex_, pdMS_TO_TICKS(100)) == pdTRUE)
+    {
+        out = botUsername_;
+        xSemaphoreGive(dataMutex_);
+    }
+    return out;
+}
+
+TgRole TelegramBot::getUserRole(int64_t chatId) const
+{
+    TgRole role = TgRole::None;
+    if (xSemaphoreTake(dataMutex_, pdMS_TO_TICKS(100)) == pdTRUE)
+    {
+        const int idx = findUserIndexLocked(chatId);
+        if (idx >= 0)
+            role = static_cast<TgRole>(users_[idx].role);
+        xSemaphoreGive(dataMutex_);
+    }
+    return role;
+}
+
+TgInviteResult TelegramBot::createInvite(TgRole role)
+{
+    TgInviteResult res;
+    TgRole effectiveRole = (role == TgRole::Admin || role == TgRole::Owner) ? TgRole::Admin : TgRole::User;
+
+    if (xSemaphoreTake(dataMutex_, pdMS_TO_TICKS(200)) == pdTRUE)
+    {
+        // Bootstrap: найперше запрошення у порожньому боті завжди Admin (-> стане Owner)
+        if (userCount_ == 0)
+            effectiveRole = TgRole::Admin;
+
+        const size_t slotIdx = (effectiveRole == TgRole::Admin) ? 1 : 0;
+        InviteSlot &slot = invites_[slotIdx];
+        slot.active = true;
+        slot.role = effectiveRole;
+        slot.createdAtMs = millis();
+        generateHexToken(slot.token, INVITE_TOKEN_BYTES);
+
+        res.ok = true;
+        res.role = effectiveRole;
+        res.ttlSec = INVITE_TTL_MS / 1000;
+        strlcpy(res.token, slot.token, sizeof(res.token));
+        strlcpy(res.botUsername, botUsername_, sizeof(res.botUsername));
+        if (botUsername_[0] != '\0')
+        {
+            snprintf(res.url, sizeof(res.url), "https://t.me/%s?start=%s",
+                     botUsername_, slot.token);
+        }
+        xSemaphoreGive(dataMutex_);
+    }
+    return res;
+}
+
+TelegramBot::InviteResult TelegramBot::consumeInviteAndAddUser(int64_t chatId,
+                                                               const char *label,
+                                                               const char *token,
+                                                               TgRole &outGrantedRole,
+                                                               int64_t &outOwnerId)
+{
+    outGrantedRole = TgRole::None;
+    outOwnerId = 0;
+
+    if (!isValidHexToken(token, INVITE_TOKEN_LEN))
+        return InviteResult::Invalid;
+
+    InviteResult res = InviteResult::Invalid;
+    const uint32_t nowMs = millis();
+
+    if (xSemaphoreTake(dataMutex_, pdMS_TO_TICKS(300)) == pdTRUE)
+    {
+        int matchedIdx = -1;
+        TgRole targetRole = TgRole::User;
+
+        for (int i = 0; i < 2; ++i)
+        {
+            if (!invites_[i].active)
+                continue;
+            if ((nowMs - invites_[i].createdAtMs) >= INVITE_TTL_MS)
+            {
+                invites_[i].active = false;
+                memset(invites_[i].token, 0, sizeof(invites_[i].token));
+                continue;
+            }
+            if (constantTimeEq(token, invites_[i].token, INVITE_TOKEN_LEN))
+            {
+                matchedIdx = i;
+                targetRole = invites_[i].role;
+                break;
+            }
+        }
+
+        if (matchedIdx >= 0)
+        {
+            // Одноразовий токен — спалюємо одразу після збігу
+            invites_[matchedIdx].active = false;
+            memset(invites_[matchedIdx].token, 0, sizeof(invites_[matchedIdx].token));
+
+            if (userCount_ == 0 || (targetRole == TgRole::Admin && !hasOwnerLocked()))
+                targetRole = TgRole::Owner;
+
+            const int existingIdx = findUserIndexLocked(chatId);
+            if (existingIdx >= 0)
+            {
+                const TgRole curRole = static_cast<TgRole>(users_[existingIdx].role);
+                if (curRole >= targetRole)
+                {
+                    outGrantedRole = curRole;
+                    res = InviteResult::AlreadyHigher;
+                }
+                else
+                {
+                    users_[existingIdx].role = static_cast<uint8_t>(targetRole);
+                    copyUtf8Safe(users_[existingIdx].label, sizeof(users_[existingIdx].label), label);
+                    saveUsersLocked();
+                    outGrantedRole = targetRole;
+                    res = InviteResult::Upgraded;
+                }
+            }
+            else if (userCount_ >= MAX_USERS)
+            {
+                res = InviteResult::ListFull;
+            }
+            else
+            {
+                TgUserEntry e{};
+                e.chatId = chatId;
+                e.role = static_cast<uint8_t>(targetRole);
+                copyUtf8Safe(e.label, sizeof(e.label), label);
+                users_[userCount_++] = e;
+                saveUsersLocked();
+                outGrantedRole = targetRole;
+                res = InviteResult::Added;
+            }
+
+            for (size_t i = 0; i < userCount_; ++i)
+            {
+                if (static_cast<TgRole>(users_[i].role) == TgRole::Owner)
+                {
+                    outOwnerId = users_[i].chatId;
+                    break;
+                }
+            }
+        }
+
+        xSemaphoreGive(dataMutex_);
+    }
+
+    return res;
+}
+
+bool TelegramBot::removeUserByActor(int64_t actorChatId, int64_t targetChatId, char *outLabel, size_t labelSize)
+{
+    if (outLabel && labelSize > 0)
+        outLabel[0] = '\0';
+
+    bool ok = false;
+    if (xSemaphoreTake(dataMutex_, pdMS_TO_TICKS(300)) == pdTRUE)
+    {
+        const int actorIdx = findUserIndexLocked(actorChatId);
+        const int targetIdx = findUserIndexLocked(targetChatId);
+        if (actorIdx >= 0 && targetIdx >= 0 && actorIdx != targetIdx)
+        {
+            const TgRole actorRole = static_cast<TgRole>(users_[actorIdx].role);
+            const TgRole targetRole = static_cast<TgRole>(users_[targetIdx].role);
+
+            const bool allowed =
+                (actorRole == TgRole::Owner && targetRole != TgRole::Owner) ||
+                (actorRole == TgRole::Admin && targetRole == TgRole::User);
+
+            if (allowed)
+            {
+                if (outLabel && labelSize > 0)
+                    strlcpy(outLabel, users_[targetIdx].label, labelSize);
+
+                for (size_t i = static_cast<size_t>(targetIdx); i + 1 < userCount_; ++i)
+                    users_[i] = users_[i + 1];
+                --userCount_;
+                memset(&users_[userCount_], 0, sizeof(TgUserEntry));
+                ok = saveUsersLocked();
+            }
+        }
+        xSemaphoreGive(dataMutex_);
+    }
+    return ok;
+}
+
+bool TelegramBot::leaveUser(int64_t chatId, char *outLabel, size_t labelSize, int64_t &outOwnerId)
+{
+    if (outLabel && labelSize > 0)
+        outLabel[0] = '\0';
+    outOwnerId = 0;
+
+    bool ok = false;
+    if (xSemaphoreTake(dataMutex_, pdMS_TO_TICKS(300)) == pdTRUE)
+    {
+        const int idx = findUserIndexLocked(chatId);
+        if (idx >= 0 && static_cast<TgRole>(users_[idx].role) != TgRole::Owner)
+        {
+            if (outLabel && labelSize > 0)
+                strlcpy(outLabel, users_[idx].label, labelSize);
+
+            for (size_t i = static_cast<size_t>(idx); i + 1 < userCount_; ++i)
+                users_[i] = users_[i + 1];
+            --userCount_;
+            memset(&users_[userCount_], 0, sizeof(TgUserEntry));
+            ok = saveUsersLocked();
+
+            for (size_t i = 0; i < userCount_; ++i)
+            {
+                if (static_cast<TgRole>(users_[i].role) == TgRole::Owner)
+                {
+                    outOwnerId = users_[i].chatId;
+                    break;
+                }
+            }
+        }
+        xSemaphoreGive(dataMutex_);
+    }
+    return ok;
+}
+
+bool TelegramBot::removeUserFromWeb(int64_t targetChatId)
+{
+    bool ok = false;
+    if (xSemaphoreTake(dataMutex_, pdMS_TO_TICKS(300)) == pdTRUE)
+    {
+        const int idx = findUserIndexLocked(targetChatId);
+        if (idx >= 0)
+        {
+            const bool wasOwner = (static_cast<TgRole>(users_[idx].role) == TgRole::Owner);
+            for (size_t i = static_cast<size_t>(idx); i + 1 < userCount_; ++i)
+                users_[i] = users_[i + 1];
+            --userCount_;
+            memset(&users_[userCount_], 0, sizeof(TgUserEntry));
+
+            // Якщо Owner видалено через захищену веб-панель — передаємо статус першому Admin
+            if (wasOwner)
+            {
+                for (size_t i = 0; i < userCount_; ++i)
+                {
+                    if (static_cast<TgRole>(users_[i].role) == TgRole::Admin)
+                    {
+                        users_[i].role = static_cast<uint8_t>(TgRole::Owner);
+                        break;
+                    }
+                }
+            }
+            ok = saveUsersLocked();
+        }
+        xSemaphoreGive(dataMutex_);
+    }
+    return ok;
+}
+
+void TelegramBot::resetAllUsers()
+{
+    if (xSemaphoreTake(dataMutex_, pdMS_TO_TICKS(300)) == pdTRUE)
+    {
+        userCount_ = 0;
+        memset(users_, 0, sizeof(users_));
+        memset(invites_, 0, sizeof(invites_));
+        saveUsersLocked();
+        xSemaphoreGive(dataMutex_);
+    }
+}
+
+void TelegramBot::clearUsers()
+{
+    if (xSemaphoreTake(dataMutex_, pdMS_TO_TICKS(300)) == pdTRUE)
+    {
+        userCount_ = 0;
+        memset(users_, 0, sizeof(users_));
+        memset(invites_, 0, sizeof(invites_));
+        xSemaphoreGive(dataMutex_);
+    }
+
+    Preferences prefs;
+    if (prefs.begin(TG_NVS_NAMESPACE, false))
+    {
+        prefs.clear();
+        prefs.end();
+    }
+}
+
+String TelegramBot::buildUsersJson() const
+{
+    JsonDocument doc;
+    if (xSemaphoreTake(dataMutex_, pdMS_TO_TICKS(200)) == pdTRUE)
+    {
+        doc["bot_username"] = botUsername_;
+        doc["max_users"] = MAX_USERS;
+        doc["count"] = userCount_;
+        doc["bootstrap_needed"] = (userCount_ == 0);
+
+        JsonArray arr = doc["users"].to<JsonArray>();
+        for (size_t i = 0; i < userCount_; ++i)
+        {
+            char idBuf[24];
+            snprintf(idBuf, sizeof(idBuf), "%lld", static_cast<long long>(users_[i].chatId));
+            JsonObject o = arr.add<JsonObject>();
+            o["chat_id"] = idBuf;
+            o["role"] = roleToStr(static_cast<TgRole>(users_[i].role));
+            o["label"] = users_[i].label;
+        }
+        xSemaphoreGive(dataMutex_);
+    }
+
+    String out;
+    serializeJson(doc, out);
+    return out;
 }
 
 void TelegramBot::recordResult(bool ok, const char *errMsg)
@@ -117,7 +706,23 @@ void TelegramBot::taskLoop()
         }
 
         const AppSettings cfg = settings_.get();
-        const bool configured = (cfg.tgToken[0] != '\0' && cfg.tgChatIds[0] != '\0');
+        const bool configured = (cfg.tgToken[0] != '\0');
+
+        // Якщо токен змінили або стерли — скидаємо кеш getMe, команди й активні лінки
+        if (strcmp(cfg.tgToken, lastToken_) != 0)
+        {
+            strlcpy(lastToken_, cfg.tgToken, sizeof(lastToken_));
+            commandsRegistered_ = false;
+            offsetSynced_ = false;
+            nextUpdateId_ = 0;
+            lastGetMeAttemptMs_ = 0;
+            if (xSemaphoreTake(dataMutex_, pdMS_TO_TICKS(100)) == pdTRUE)
+            {
+                botUsername_[0] = '\0';
+                memset(invites_, 0, sizeof(invites_));
+                xSemaphoreGive(dataMutex_);
+            }
+        }
 
         if (xSemaphoreTake(statusMutex_, pdMS_TO_TICKS(50)) == pdTRUE)
         {
@@ -133,9 +738,17 @@ void TelegramBot::taskLoop()
             continue;
         }
 
+        // Автоматично дістаємо @username бота через /getMe (потрібен для deep links)
+        const bool needUsername = (getBotUsername().length() == 0);
+        if (needUsername && (lastGetMeAttemptMs_ == 0 || (millis() - lastGetMeAttemptMs_) >= GET_ME_RETRY_MS))
+        {
+            fetchBotUsername(cfg);
+            lastGetMeAttemptMs_ = millis();
+        }
+
         if (testRequested_.exchange(false))
         {
-            broadcast(cfg, "✅ Тестове повідомлення від MUST Inverter Monitor!\n\n" + buildStatusMessage(cfg), false, KB_STATUS);
+            broadcast(cfg, "✅ Тестове повідомлення від MUST Inverter Monitor!\n\n" + buildStatusMessage(cfg), false, nullptr);
         }
 
         if (!cfg.tgEnabled)
@@ -159,6 +772,60 @@ void TelegramBot::taskLoop()
         }
 
         vTaskDelay(pdMS_TO_TICKS(500));
+    }
+}
+
+void TelegramBot::fetchBotUsername(const AppSettings &cfg)
+{
+    if (paused_.load() || WiFi.status() != WL_CONNECTED)
+        return;
+
+    WiFiClientSecure client;
+    client.setInsecure();
+    client.setTimeout(TLS_TIMEOUT_SEC);
+
+    HTTPClient http;
+    http.setConnectTimeout(HTTP_CONNECT_MS);
+    http.setTimeout(HTTP_READ_MS);
+
+    String url = "https://api.telegram.org/bot";
+    url += cfg.tgToken;
+    url += "/getMe";
+
+    if (!http.begin(client, url))
+        return;
+
+    const int code = http.GET();
+    if (code != 200)
+    {
+        http.end();
+        client.stop();
+        return;
+    }
+
+    String resp = http.getString();
+    http.end();
+    client.stop();
+
+    JsonDocument filter;
+    filter["ok"] = true;
+    filter["result"]["username"] = true;
+
+    JsonDocument doc;
+    if (deserializeJson(doc, resp, DeserializationOption::Filter(filter)) != DeserializationError::Ok)
+        return;
+    if (!(doc["ok"] | false))
+        return;
+
+    const char *uname = doc["result"]["username"] | "";
+    if (uname[0] != '\0')
+    {
+        if (xSemaphoreTake(dataMutex_, pdMS_TO_TICKS(100)) == pdTRUE)
+        {
+            strlcpy(botUsername_, uname, sizeof(botUsername_));
+            xSemaphoreGive(dataMutex_);
+        }
+        Serial.printf("[TG] Bot username resolved: @%s\n", uname);
     }
 }
 
@@ -189,18 +856,6 @@ size_t TelegramBot::parseChatIds(const char *csv, int64_t *out, size_t maxCount)
         }
     }
     return count;
-}
-
-bool TelegramBot::isChatAllowed(const char *csv, int64_t chatId)
-{
-    int64_t ids[MAX_CHAT_IDS];
-    const size_t n = parseChatIds(csv, ids, MAX_CHAT_IDS);
-    for (size_t i = 0; i < n; ++i)
-    {
-        if (ids[i] == chatId)
-            return true;
-    }
-    return false;
 }
 
 bool TelegramBot::isQuietHour(const AppSettings &cfg)
@@ -330,7 +985,6 @@ bool TelegramBot::editMessageText(const AppSettings &cfg, int64_t chatId, int64_
     http.end();
     client.stop();
 
-    // HTTP 400 on editMessageText usually means "message is not modified" (same text) — ignore gracefully
     return (code == 200 || code == 400);
 }
 
@@ -370,13 +1024,24 @@ void TelegramBot::answerCallbackQuery(const AppSettings &cfg, const char *cbId, 
 
 void TelegramBot::broadcast(const AppSettings &cfg, const String &text, bool silent, const char *replyMarkupJson)
 {
-    int64_t ids[MAX_CHAT_IDS];
-    const size_t n = parseChatIds(cfg.tgChatIds, ids, MAX_CHAT_IDS);
+    int64_t ids[MAX_USERS];
+    size_t n = 0;
+
+    if (xSemaphoreTake(dataMutex_, pdMS_TO_TICKS(150)) == pdTRUE)
+    {
+        n = userCount_;
+        for (size_t i = 0; i < n; ++i)
+            ids[i] = users_[i].chatId;
+        xSemaphoreGive(dataMutex_);
+    }
+
     for (size_t i = 0; i < n; ++i)
     {
         if (paused_.load())
             break;
         sendMessage(cfg, ids[i], text, silent, replyMarkupJson);
+        if (i + 1 < n)
+            vTaskDelay(pdMS_TO_TICKS(50));
     }
 }
 
@@ -405,7 +1070,10 @@ void TelegramBot::registerCommands(const AppSettings &cfg)
         "{\"commands\":["
         "{\"command\":\"status\",\"description\":\"Поточний стан інвертора та АКБ\"},"
         "{\"command\":\"today\",\"description\":\"Статистика та вартість за сьогодні\"},"
-        "{\"command\":\"away\",\"description\":\"Меню керування режимом Away\"},"
+        "{\"command\":\"away\",\"description\":\"Меню керування Away (Admin)\"},"
+        "{\"command\":\"invite\",\"description\":\"Лінк-запрошення User/Admin (Admin)\"},"
+        "{\"command\":\"users\",\"description\":\"Список доступу (Admin)\"},"
+        "{\"command\":\"leave\",\"description\":\"Відписатися від сповіщень\"},"
         "{\"command\":\"help\",\"description\":\"Довідка по командах\"}"
         "]}";
 
@@ -471,6 +1139,9 @@ void TelegramBot::pollUpdates(const AppSettings &cfg)
     filter["ok"] = true;
     filter["result"][0]["update_id"] = true;
     filter["result"][0]["message"]["chat"]["id"] = true;
+    filter["result"][0]["message"]["chat"]["type"] = true;
+    filter["result"][0]["message"]["from"]["first_name"] = true;
+    filter["result"][0]["message"]["from"]["username"] = true;
     filter["result"][0]["message"]["text"] = true;
     filter["result"][0]["callback_query"]["id"] = true;
     filter["result"][0]["callback_query"]["data"] = true;
@@ -509,7 +1180,7 @@ void TelegramBot::pollUpdates(const AppSettings &cfg)
             const int64_t msgId = cb["message"]["message_id"].as<int64_t>();
             const char *cbId = cb["id"] | "";
             const char *cbData = cb["data"] | "";
-            if (isChatAllowed(cfg.tgChatIds, chatId) && cbData[0] != '\0')
+            if (cbData[0] != '\0')
                 handleCallback(cfg, chatId, msgId, cbId, String(cbData));
             continue;
         }
@@ -519,20 +1190,203 @@ void TelegramBot::pollUpdates(const AppSettings &cfg)
             continue;
 
         const int64_t chatId = msg["chat"]["id"].as<int64_t>();
+        const char *chatType = msg["chat"]["type"] | "";
+        const bool isPrivate = (strcmp(chatType, "private") == 0);
+        const char *firstName = msg["from"]["first_name"] | "";
+        const char *username = msg["from"]["username"] | "";
         const char *txt = msg["text"] | "";
-        if (txt[0] == '\0' || !isChatAllowed(cfg.tgChatIds, chatId))
+        if (txt[0] == '\0')
             continue;
 
-        handleCommand(cfg, chatId, String(txt));
+        char labelBuf[36];
+        if (firstName[0] != '\0')
+            copyUtf8Safe(labelBuf, sizeof(labelBuf), firstName);
+        else if (username[0] != '\0')
+            snprintf(labelBuf, sizeof(labelBuf), "@%s", username);
+        else
+            snprintf(labelBuf, sizeof(labelBuf), "ID %lld", static_cast<long long>(chatId));
+
+        handleCommand(cfg, chatId, isPrivate, labelBuf, String(txt));
     }
+}
+
+void TelegramBot::sendInviteLink(const AppSettings &cfg, int64_t chatId, int64_t msgId, bool editMsg, TgRole role)
+{
+    if (getBotUsername().length() == 0)
+        fetchBotUsername(cfg);
+
+    const TgInviteResult inv = createInvite(role);
+    if (!inv.ok || inv.url[0] == '\0')
+    {
+        const String errTxt = "⚠️ Не вдалося отримати @username бота через getMe. Перевір Bot Token та інтернет.";
+        if (editMsg)
+            editMessageText(cfg, chatId, msgId, errTxt, KB_INVITE_MENU);
+        else
+            sendMessage(cfg, chatId, errTxt, false, KB_INVITE_MENU);
+        return;
+    }
+
+    char buf[340];
+    snprintf(buf, sizeof(buf),
+             "%s Одноразове посилання (%s)\n"
+             "⏳ Дійсне: %lu хв\n\n"
+             "%s\n\n"
+             "Перешли це посилання людині — після натискання Start доступ надається автоматично.",
+             roleIcon(inv.role),
+             roleToStr(inv.role),
+             static_cast<unsigned long>(inv.ttlSec / 60),
+             inv.url);
+
+    if (editMsg)
+        editMessageText(cfg, chatId, msgId, String(buf), KB_INVITE_MENU);
+    else
+        sendMessage(cfg, chatId, String(buf), false, KB_INVITE_MENU);
+}
+
+void TelegramBot::buildUsersMessageAndKeyboard(TgRole actorRole, int64_t actorChatId, String &outText, String &outMarkup) const
+{
+    TgUserEntry snap[MAX_USERS];
+    size_t count = 0;
+
+    if (xSemaphoreTake(dataMutex_, pdMS_TO_TICKS(150)) == pdTRUE)
+    {
+        count = userCount_;
+        for (size_t i = 0; i < count; ++i)
+            snap[i] = users_[i];
+        xSemaphoreGive(dataMutex_);
+    }
+
+    outText = "👥 Список доступу (";
+    outText += String(static_cast<unsigned>(count));
+    outText += "/";
+    outText += String(static_cast<unsigned>(MAX_USERS));
+    outText += "):\n\n";
+
+    JsonDocument kb;
+    JsonArray rows = kb["inline_keyboard"].to<JsonArray>();
+
+    if (count == 0)
+    {
+        outText += "Порожньо.";
+    }
+    else
+    {
+        for (size_t i = 0; i < count; ++i)
+        {
+            const TgRole r = static_cast<TgRole>(snap[i].role);
+            outText += roleIcon(r);
+            outText += " ";
+            outText += snap[i].label;
+            outText += " — ";
+            outText += roleToStr(r);
+            if (snap[i].chatId == actorChatId)
+                outText += " (ти)";
+            outText += "\n";
+
+            const bool canDelete =
+                (snap[i].chatId != actorChatId) &&
+                ((actorRole == TgRole::Owner && r != TgRole::Owner) ||
+                 (actorRole == TgRole::Admin && r == TgRole::User));
+
+            if (canDelete)
+            {
+                char cbData[32];
+                snprintf(cbData, sizeof(cbData), "usr:del:%lld", static_cast<long long>(snap[i].chatId));
+                String btnText = "🗑 Видалити ";
+                btnText += snap[i].label;
+
+                JsonArray row = rows.add<JsonArray>();
+                JsonObject btn = row.add<JsonObject>();
+                btn["text"] = btnText;
+                btn["callback_data"] = cbData;
+            }
+        }
+    }
+
+    JsonArray navRow = rows.add<JsonArray>();
+    JsonObject invBtn = navRow.add<JsonObject>();
+    invBtn["text"] = "➕ Створити лінк";
+    invBtn["callback_data"] = "inv:menu";
+    JsonObject refBtn = navRow.add<JsonObject>();
+    refBtn["text"] = "🔄 Оновити";
+    refBtn["callback_data"] = "usr:list";
+
+    outMarkup = "";
+    serializeJson(kb, outMarkup);
 }
 
 void TelegramBot::handleCallback(const AppSettings &cfg, int64_t chatId, int64_t msgId, const char *cbId, const String &data)
 {
+    const TgRole role = getUserRole(chatId);
+    if (role == TgRole::None)
+    {
+        answerCallbackQuery(cfg, cbId, "⛔ Доступ закрито");
+        return;
+    }
+
     if (data == "st:ref")
     {
         answerCallbackQuery(cfg, cbId, "Оновлено");
-        editMessageText(cfg, chatId, msgId, buildStatusMessage(cfg), KB_STATUS);
+        editMessageText(cfg, chatId, msgId, buildStatusMessage(cfg), statusKbForRole(role));
+        return;
+    }
+
+    // Усі наступні дії доступні лише Admin / Owner
+    if (!isAdminRole(role))
+    {
+        answerCallbackQuery(cfg, cbId, "⛔ Потрібні права Admin");
+        return;
+    }
+
+    if (data == "inv:menu")
+    {
+        answerCallbackQuery(cfg, cbId, nullptr);
+        editMessageText(cfg, chatId, msgId,
+                        "➕ Обери тип одноразового посилання (дійсне 15 хв):",
+                        KB_INVITE_MENU);
+        return;
+    }
+
+    if (data == "inv:u")
+    {
+        answerCallbackQuery(cfg, cbId, "Створено лінк User");
+        sendInviteLink(cfg, chatId, msgId, true, TgRole::User);
+        return;
+    }
+
+    if (data == "inv:a")
+    {
+        answerCallbackQuery(cfg, cbId, "Створено лінк Admin");
+        sendInviteLink(cfg, chatId, msgId, true, TgRole::Admin);
+        return;
+    }
+
+    if (data == "usr:list")
+    {
+        answerCallbackQuery(cfg, cbId, "Оновлено");
+        String txt, kb;
+        buildUsersMessageAndKeyboard(role, chatId, txt, kb);
+        editMessageText(cfg, chatId, msgId, txt, kb.c_str());
+        return;
+    }
+
+    if (data.startsWith("usr:del:"))
+    {
+        const int64_t targetId = static_cast<int64_t>(strtoll(data.c_str() + 8, nullptr, 10));
+        char removedLabel[24] = "";
+        if (removeUserByActor(chatId, targetId, removedLabel, sizeof(removedLabel)))
+        {
+            char toast[48];
+            snprintf(toast, sizeof(toast), "Видалено: %s", removedLabel);
+            answerCallbackQuery(cfg, cbId, toast);
+        }
+        else
+        {
+            answerCallbackQuery(cfg, cbId, "⛔ Неможливо видалити");
+        }
+        String txt, kb;
+        buildUsersMessageAndKeyboard(role, chatId, txt, kb);
+        editMessageText(cfg, chatId, msgId, txt, kb.c_str());
         return;
     }
 
@@ -592,7 +1446,8 @@ void TelegramBot::handleCallback(const AppSettings &cfg, int64_t chatId, int64_t
     }
 }
 
-void TelegramBot::handleCommand(const AppSettings &cfg, int64_t chatId, const String &rawText)
+void TelegramBot::handleCommand(const AppSettings &cfg, int64_t chatId, bool isPrivate,
+                                const char *label, const String &rawText)
 {
     String text = rawText;
     text.trim();
@@ -613,17 +1468,137 @@ void TelegramBot::handleCommand(const AppSettings &cfg, int64_t chatId, const St
         cmd = cmd.substring(0, at);
     cmd.toLowerCase();
 
+    // Обробка deep-link запрошення: /start <token> (тільки в приватному чаті)
+    if (cmd == "/start" && arg.length() > 0 && isPrivate)
+    {
+        TgRole grantedRole = TgRole::None;
+        int64_t ownerId = 0;
+        const InviteResult invRes = consumeInviteAndAddUser(chatId, label, arg.c_str(), grantedRole, ownerId);
+
+        if (invRes == InviteResult::Added || invRes == InviteResult::Upgraded)
+        {
+            String welcome = (invRes == InviteResult::Added)
+                                 ? "✅ Доступ надано!\n"
+                                 : "🔼 Роль оновлено!\n";
+            welcome += "Твоя роль: ";
+            welcome += roleIcon(grantedRole);
+            welcome += " ";
+            welcome += roleToStr(grantedRole);
+            welcome += "\n\n";
+            welcome += buildHelpMessage(cfg, grantedRole);
+            sendMessage(cfg, chatId, welcome, false, statusKbForRole(grantedRole));
+
+            if (ownerId != 0 && ownerId != chatId)
+            {
+                char note[128];
+                snprintf(note, sizeof(note), "ℹ️ %s %s (%s)",
+                         (invRes == InviteResult::Added) ? "Підключено" : "Підвищено до",
+                         label, roleToStr(grantedRole));
+                sendMessage(cfg, ownerId, String(note), true, nullptr);
+            }
+            return;
+        }
+
+        if (invRes == InviteResult::AlreadyHigher)
+        {
+            sendMessage(cfg, chatId, "ℹ️ У тебе вже є рівний або вищий доступ (роль не змінено).",
+                        false, statusKbForRole(grantedRole));
+            return;
+        }
+
+        if (invRes == InviteResult::ListFull)
+        {
+            sendMessage(cfg, chatId, "⚠️ Досягнуто ліміт користувачів (10). Звернися до адміністратора.", false, nullptr);
+            return;
+        }
+
+        // Невірний або протермінований токен
+        if (getUserRole(chatId) != TgRole::None)
+        {
+            sendMessage(cfg, chatId, "⚠️ Це посилання-запрошення вже недійсне або використане.", false, nullptr);
+        }
+        else if (lastDeniedReplyMs_ == 0 || (millis() - lastDeniedReplyMs_) >= DENIED_REPLY_COOLDOWN_MS)
+        {
+            lastDeniedReplyMs_ = millis();
+            sendMessage(cfg, chatId, "🔒 Доступ закрито. Потрібне актуальне посилання-запрошення від адміністратора.", false, nullptr);
+        }
+        return;
+    }
+
+    const TgRole role = getUserRole(chatId);
+    if (role == TgRole::None)
+    {
+        if (cmd == "/start" && isPrivate &&
+            (lastDeniedReplyMs_ == 0 || (millis() - lastDeniedReplyMs_) >= DENIED_REPLY_COOLDOWN_MS))
+        {
+            lastDeniedReplyMs_ = millis();
+            sendMessage(cfg, chatId, "🔒 Доступ закрито. Потрібне посилання-запрошення від адміністратора.", false, nullptr);
+        }
+        return;
+    }
+
     if (cmd == "/status")
     {
-        sendMessage(cfg, chatId, buildStatusMessage(cfg), false, KB_STATUS);
+        sendMessage(cfg, chatId, buildStatusMessage(cfg), false, statusKbForRole(role));
     }
     else if (cmd == "/today")
     {
         sendMessage(cfg, chatId, buildTodayMessage(cfg), false);
     }
+    else if (cmd == "/leave")
+    {
+        char leftLabel[24] = "";
+        int64_t ownerId = 0;
+        if (leaveUser(chatId, leftLabel, sizeof(leftLabel), ownerId))
+        {
+            sendMessage(cfg, chatId, "👋 Тебе відписано від сповіщень MUST Inverter Bot.", false, nullptr);
+            if (ownerId != 0 && ownerId != chatId)
+            {
+                char note[128];
+                snprintf(note, sizeof(note), "ℹ️ Користувач %s відписався (/leave).", leftLabel);
+                sendMessage(cfg, ownerId, String(note), true, nullptr);
+            }
+        }
+        else
+        {
+            sendMessage(cfg, chatId, "⚠️ Основний адмін (Owner) не може відписатися. Для скидання використовуй /settings.", false, nullptr);
+        }
+    }
+    else if (cmd == "/invite")
+    {
+        if (!isAdminRole(role))
+        {
+            sendMessage(cfg, chatId, "⛔ Створення запрошень доступне лише Admin.", false, nullptr);
+            return;
+        }
+        String argLow = arg;
+        argLow.toLowerCase();
+        if (argLow == "user")
+            sendInviteLink(cfg, chatId, 0, false, TgRole::User);
+        else if (argLow == "admin")
+            sendInviteLink(cfg, chatId, 0, false, TgRole::Admin);
+        else
+            sendMessage(cfg, chatId, "➕ Обери тип одноразового посилання (дійсне 15 хв):", false, KB_INVITE_MENU);
+    }
+    else if (cmd == "/users")
+    {
+        if (!isAdminRole(role))
+        {
+            sendMessage(cfg, chatId, "⛔ Список доступу доступний лише Admin.", false, nullptr);
+            return;
+        }
+        String txt, kb;
+        buildUsersMessageAndKeyboard(role, chatId, txt, kb);
+        sendMessage(cfg, chatId, txt, false, kb.c_str());
+    }
     else if (cmd == "/away")
     {
-        // No arguments -> show interactive inline menu
+        if (!isAdminRole(role))
+        {
+            sendMessage(cfg, chatId, "⛔ Керування режимом Away доступне лише Admin.", false, nullptr);
+            return;
+        }
+
         if (arg.length() == 0)
         {
             sendMessage(cfg, chatId, buildAwayMenuMessage(), false, KB_AWAY);
@@ -666,7 +1641,7 @@ void TelegramBot::handleCommand(const AppSettings &cfg, int64_t chatId, const St
     }
     else if (cmd == "/start" || cmd == "/help")
     {
-        sendMessage(cfg, chatId, buildHelpMessage(cfg), false, KB_STATUS);
+        sendMessage(cfg, chatId, buildHelpMessage(cfg, role), false, statusKbForRole(role));
     }
 }
 
@@ -1070,22 +2045,43 @@ String TelegramBot::buildTodayMessage(const AppSettings &cfg) const
     return out;
 }
 
-String TelegramBot::buildHelpMessage(const AppSettings &cfg) const
+String TelegramBot::buildHelpMessage(const AppSettings &cfg, TgRole role) const
 {
     const AwayRuntimeState away = settings_.getAwayState();
-    char buf[640];
-    snprintf(buf, sizeof(buf),
-             "🤖 MUST Inverter Bot\n\n"
-             "/status — стан інвертора (з кнопками)\n"
-             "/today — підсумок енергії та вартості\n"
-             "/away — меню керування режимом Away\n\n"
-             "Поточні налаштування:\n"
-             "• Поріг АКБ: %u%% / %u%%\n"
-             "• Тихі години: %02u:00–%02u:00\n"
-             "• Away: %s (>%u Вт, %u хв)",
-             cfg.tgLowSoc1, cfg.tgLowSoc2,
-             cfg.tgQuietStart, cfg.tgQuietEnd,
-             away.effectiveAway ? "УВІМК" : "вимк",
-             away.maxLoadW, away.delayMin);
+    char buf[768];
+    if (isAdminRole(role))
+    {
+        snprintf(buf, sizeof(buf),
+                 "🤖 MUST Inverter Bot (%s %s)\n\n"
+                 "/status — стан інвертора (з кнопками)\n"
+                 "/today — підсумок енергії та вартості\n"
+                 "/away — меню керування режимом Away\n"
+                 "/invite — лінк-запрошення User / Admin\n"
+                 "/users — список доступу та видалення\n"
+                 "/leave — відписатися (окрім Owner)\n\n"
+                 "Налаштування:\n"
+                 "• Поріг АКБ: %u%% / %u%%\n"
+                 "• Тихі години: %02u:00–%02u:00\n"
+                 "• Away: %s (>%u Вт, %u хв)",
+                 roleIcon(role), roleToStr(role),
+                 cfg.tgLowSoc1, cfg.tgLowSoc2,
+                 cfg.tgQuietStart, cfg.tgQuietEnd,
+                 away.effectiveAway ? "УВІМК" : "вимк",
+                 away.maxLoadW, away.delayMin);
+    }
+    else
+    {
+        snprintf(buf, sizeof(buf),
+                 "🤖 MUST Inverter Bot (%s %s)\n\n"
+                 "/status — стан інвертора\n"
+                 "/today — підсумок енергії та вартості\n"
+                 "/leave — відписатися від сповіщень\n\n"
+                 "Сповіщення:\n"
+                 "• Поріг АКБ: %u%% / %u%%\n"
+                 "• Тихі години: %02u:00–%02u:00",
+                 roleIcon(role), roleToStr(role),
+                 cfg.tgLowSoc1, cfg.tgLowSoc2,
+                 cfg.tgQuietStart, cfg.tgQuietEnd);
+    }
     return String(buf);
 }

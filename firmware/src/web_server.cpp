@@ -72,6 +72,12 @@ void MonitorWebServer::begin(bool apMode)
                { handlePresencePost(); });
     server_.on("/api/telegram/test", HTTP_POST, [this]()
                { handleTelegramTest(); });
+    server_.on("/api/telegram/users", HTTP_GET, [this]()
+               { handleTelegramUsersGet(); });
+    server_.on("/api/telegram/invite", HTTP_POST, [this]()
+               { handleTelegramInvitePost(); });
+    server_.on("/api/telegram/users/delete", HTTP_POST, [this]()
+               { handleTelegramUserDeletePost(); });
 
     server_.on("/api/system/reboot", HTTP_POST, [this]()
                { handleSystemReboot(); });
@@ -156,6 +162,10 @@ void MonitorWebServer::handleSettingsGet()
     doc["tg_enabled"] = cfg.tgEnabled;
     doc["tg_token_set"] = (cfg.tgToken[0] != '\0');
     doc["tg_chat_ids"] = cfg.tgChatIds;
+    doc["tg_bot_username"] = tgBot_.getBotUsername();
+    doc["tg_user_count"] = tgBot_.getUserCount();
+    doc["tg_has_owner"] = tgBot_.hasOwner();
+    doc["tg_bootstrap_needed"] = !tgBot_.hasUsers();
     doc["tg_low_soc1"] = cfg.tgLowSoc1;
     doc["tg_low_soc2"] = cfg.tgLowSoc2;
     doc["tg_quiet_start"] = cfg.tgQuietStart;
@@ -418,12 +428,121 @@ void MonitorWebServer::handleTelegramTest()
         return;
 
     const AppSettings cfg = settings_.get();
-    if (cfg.tgToken[0] == '\0' || cfg.tgChatIds[0] == '\0')
+    if (cfg.tgToken[0] == '\0' || !tgBot_.hasUsers())
     {
-        server_.send(400, "application/json", "{\"ok\":false,\"error\":\"Спочатку збережіть Bot Token і Chat ID\"}");
+        server_.send(400, "application/json", "{\"ok\":false,\"error\":\"Спочатку збережіть Bot Token і підключіть хоча б одного користувача\"}");
         return;
     }
     tgBot_.requestTestMessage();
+    server_.send(200, "application/json", "{\"ok\":true}");
+}
+
+void MonitorWebServer::handleTelegramUsersGet()
+{
+    if (!requireAdmin())
+        return;
+    server_.send(200, "application/json", tgBot_.buildUsersJson());
+}
+
+void MonitorWebServer::handleTelegramInvitePost()
+{
+    if (!requireAdmin())
+        return;
+
+    const AppSettings cfg = settings_.get();
+    if (cfg.tgToken[0] == '\0')
+    {
+        server_.send(400, "application/json", "{\"ok\":false,\"error\":\"Спочатку збережіть Bot Token\"}");
+        return;
+    }
+
+    TgRole role = TgRole::User;
+    if (server_.hasArg("role"))
+    {
+        const String r = server_.arg("role");
+        if (r == "admin" || r == "Admin")
+            role = TgRole::Admin;
+    }
+    else if (server_.hasArg("plain") && server_.arg("plain").length() > 0)
+    {
+        JsonDocument doc;
+        if (deserializeJson(doc, server_.arg("plain")) == DeserializationError::Ok)
+        {
+            const char *r = doc["role"] | "user";
+            if (strcmp(r, "admin") == 0 || strcmp(r, "Admin") == 0)
+                role = TgRole::Admin;
+        }
+    }
+
+    const bool bootstrap = !tgBot_.hasUsers();
+    const TgInviteResult inv = tgBot_.createInvite(role);
+
+    JsonDocument resp;
+    resp["ok"] = inv.ok;
+    resp["role"] = (inv.role == TgRole::Admin) ? "admin" : "user";
+    resp["bootstrap"] = bootstrap;
+    resp["ttl_sec"] = inv.ttlSec;
+    resp["token"] = inv.token;
+    resp["bot_username"] = inv.botUsername;
+    resp["url"] = inv.url;
+    resp["tg_enabled"] = cfg.tgEnabled;
+
+    String out;
+    serializeJson(resp, out);
+    server_.send(inv.ok ? 200 : 500, "application/json", out);
+}
+
+void MonitorWebServer::handleTelegramUserDeletePost()
+{
+    if (!requireAdmin())
+        return;
+
+    bool resetAll = false;
+    int64_t chatId = 0;
+
+    if (server_.hasArg("reset_all"))
+    {
+        const String v = server_.arg("reset_all");
+        resetAll = (v == "1" || v == "true");
+    }
+    else if (server_.hasArg("chat_id"))
+    {
+        chatId = static_cast<int64_t>(strtoll(server_.arg("chat_id").c_str(), nullptr, 10));
+    }
+    else if (server_.hasArg("plain") && server_.arg("plain").length() > 0)
+    {
+        JsonDocument doc;
+        if (deserializeJson(doc, server_.arg("plain")) == DeserializationError::Ok)
+        {
+            resetAll = (doc["reset_all"] | false);
+            if (!resetAll)
+            {
+                if (doc["chat_id"].is<const char *>())
+                    chatId = static_cast<int64_t>(strtoll(doc["chat_id"].as<const char *>(), nullptr, 10));
+                else if (doc["chat_id"].is<int64_t>())
+                    chatId = doc["chat_id"].as<int64_t>();
+            }
+        }
+    }
+
+    if (resetAll)
+    {
+        tgBot_.resetAllUsers();
+        server_.send(200, "application/json", "{\"ok\":true,\"reset_all\":true}");
+        return;
+    }
+
+    if (chatId == 0)
+    {
+        server_.send(400, "application/json", "{\"ok\":false,\"error\":\"Missing chat_id\"}");
+        return;
+    }
+
+    if (!tgBot_.removeUserFromWeb(chatId))
+    {
+        server_.send(404, "application/json", "{\"ok\":false,\"error\":\"Користувача не знайдено\"}");
+        return;
+    }
     server_.send(200, "application/json", "{\"ok\":true}");
 }
 
@@ -463,6 +582,7 @@ void MonitorWebServer::handleSystemFactoryReset()
 {
     if (!requireAdmin())
         return;
+    tgBot_.clearUsers();
     settings_.factoryReset();
     server_.send(200, "application/json", "{\"ok\":true}");
     delay(300);

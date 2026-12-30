@@ -42,6 +42,9 @@ private:
     void handleAwayPost();
     void handlePresencePost();
     void handleTelegramTest();
+    void handleTelegramUsersGet();
+    void handleTelegramInvitePost();
+    void handleTelegramUserDeletePost();
     void handleSystemReboot();
     void handleSystemResetStats();
     void handleSystemResetPassword();
