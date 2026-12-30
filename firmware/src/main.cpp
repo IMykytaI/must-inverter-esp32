@@ -20,6 +20,8 @@ static MonitorWebServer webServer(Config::WEB_PORT, inverter, settings, telegram
 static DNSServer dnsServer;
 
 static bool apModeActive = false;
+static bool apFallbackMode = false;
+static uint32_t apIdleSinceMs = 0;
 static uint32_t bootBtnPressMs = 0;
 static uint32_t wifiLostSinceMs = 0;
 
@@ -37,10 +39,11 @@ static void modbusPollTask(void * /*param*/)
 
 static bool initWiFi(const AppSettings &cfg)
 {
-    WiFi.setAutoReconnect(true);
+    apFallbackMode = false;
 
     if (cfg.wifiSsid[0] != '\0')
     {
+        WiFi.setAutoReconnect(true);
         WiFi.mode(WIFI_STA);
         WiFi.setTxPower(WIFI_POWER_15dBm);
         WiFi.config(INADDR_NONE, INADDR_NONE, INADDR_NONE, INADDR_NONE);
@@ -62,16 +65,23 @@ static bool initWiFi(const AppSettings &cfg)
             Serial.printf("[WiFi] Connected! IP: %s\n", WiFi.localIP().toString().c_str());
             return false;
         }
-        Serial.println("[WiFi] Timeout -> Starting AP Fallback");
-        WiFi.mode(WIFI_AP_STA);
+
+        Serial.println("[WiFi] Timeout -> Starting clean AP Fallback");
+        apFallbackMode = true;
+        // Зупиняємо фонові сканування STA, щоб не рвати маяк SoftAP
+        WiFi.setAutoReconnect(false);
+        WiFi.disconnect(true, false);
+        delay(100);
     }
     else
     {
         Serial.println("[WiFi] No SSID configured -> Starting AP Setup Mode");
-        WiFi.mode(WIFI_AP);
     }
 
-    WiFi.softAP(Config::AP_SSID, Config::AP_PASS);
+    WiFi.mode(WIFI_AP);
+    WiFi.setSleep(false);
+    WiFi.setTxPower(WIFI_POWER_19_5dBm);
+    WiFi.softAP(Config::AP_SSID, Config::AP_PASS, 1, 0, 2);
     dnsServer.start(53, "*", WiFi.softAPIP());
     Serial.printf("[WiFi] AP SSID: %s | IP: %s\n",
                   Config::AP_SSID, WiFi.softAPIP().toString().c_str());
@@ -168,6 +178,29 @@ void loop()
     if (apModeActive)
     {
         dnsServer.processNextRequest();
+
+        // Якщо це fallback після блекауту і ніхто не підключений до AP 5 хв — пробуємо знову STA
+        if (apFallbackMode)
+        {
+            if (WiFi.softAPgetStationNum() == 0)
+            {
+                const uint32_t nowMs = millis();
+                if (apIdleSinceMs == 0)
+                {
+                    apIdleSinceMs = nowMs;
+                }
+                else if ((nowMs - apIdleSinceMs) >= 300000UL)
+                {
+                    Serial.println("[WiFi] AP fallback idle 5m -> rebooting to retry STA");
+                    delay(100);
+                    ESP.restart();
+                }
+            }
+            else
+            {
+                apIdleSinceMs = 0;
+            }
+        }
     }
     else
     {
