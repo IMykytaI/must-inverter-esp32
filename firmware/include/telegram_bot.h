@@ -160,6 +160,8 @@ private:
     void fetchBotUsername(const AppSettings &cfg);
     void pollUpdates(const AppSettings &cfg);
     void registerCommands(const AppSettings &cfg);
+    void syncChatCommands(const AppSettings &cfg, int64_t chatId, TgRole role);
+    void deleteChatCommands(const AppSettings &cfg, int64_t chatId);
     void handleCommand(const AppSettings &cfg, int64_t chatId, bool isPrivate,
                        const char *label, const String &rawText);
     void handleCallback(const AppSettings &cfg, int64_t chatId, int64_t msgId,
@@ -181,7 +183,7 @@ private:
     static bool isAdminRole(TgRole role);
     static const char *roleToStr(TgRole role);
     static const char *roleIcon(TgRole role);
-    static const char *statusKbForRole(TgRole role);
+    String buildStatusKeyboard(TgRole role) const;
     static size_t parseChatIds(const char *csv, int64_t *out, size_t maxCount);
     static void generateHexToken(char *out, size_t byteLen);
     static bool isValidHexToken(const char *s, size_t expectedLen);

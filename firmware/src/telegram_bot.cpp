@@ -1,4 +1,5 @@
 #include "telegram_bot.h"
+#include "config.h"
 #include <WiFi.h>
 #include <WiFiClientSecure.h>
 #include <HTTPClient.h>
@@ -45,7 +46,8 @@ namespace
         "{\"inline_keyboard\":["
         "[{\"text\":\"👤 Лінк для User\",\"callback_data\":\"inv:u\"},"
         "{\"text\":\"🔑 Лінк для Admin\",\"callback_data\":\"inv:a\"}],"
-        "[{\"text\":\"👥 Список доступу\",\"callback_data\":\"usr:list\"}]"
+        "[{\"text\":\"👥 Доступ\",\"callback_data\":\"usr:list\"},"
+        "{\"text\":\"◀️ Назад\",\"callback_data\":\"st:back\"}]"
         "]}";
 
     constexpr const char *KB_AWAY =
@@ -56,7 +58,8 @@ namespace
         "[{\"text\":\"300 Вт\",\"callback_data\":\"aw:300\"},"
         "{\"text\":\"450 Вт\",\"callback_data\":\"aw:450\"},"
         "{\"text\":\"700 Вт\",\"callback_data\":\"aw:700\"},"
-        "{\"text\":\"1000 Вт\",\"callback_data\":\"aw:1000\"}]"
+        "{\"text\":\"1000 Вт\",\"callback_data\":\"aw:1000\"}],"
+        "[{\"text\":\"◀️ Назад\",\"callback_data\":\"st:back\"}]"
         "]}";
 
     constexpr const char *KB_AWAY_QUICK =
@@ -143,9 +146,53 @@ const char *TelegramBot::roleIcon(TgRole role)
     }
 }
 
-const char *TelegramBot::statusKbForRole(TgRole role)
+String TelegramBot::buildStatusKeyboard(TgRole role) const
 {
-    return isAdminRole(role) ? KB_STATUS_ADMIN : KB_STATUS_USER;
+    JsonDocument kb;
+    JsonArray rows = kb["inline_keyboard"].to<JsonArray>();
+
+    JsonArray row1 = rows.add<JsonArray>();
+    JsonObject refBtn = row1.add<JsonObject>();
+    refBtn["text"] = "🔄 Оновити";
+    refBtn["callback_data"] = "st:ref";
+
+    if (WiFi.status() == WL_CONNECTED)
+    {
+        const IPAddress ip = WiFi.localIP();
+        if (ip != INADDR_NONE && static_cast<uint32_t>(ip) != 0)
+        {
+            char ipBuf[24];
+            char urlBuf[40];
+            snprintf(ipBuf, sizeof(ipBuf), "%u.%u.%u.%u", ip[0], ip[1], ip[2], ip[3]);
+            if (Config::WEB_PORT == 80)
+                snprintf(urlBuf, sizeof(urlBuf), "http://%s/", ipBuf);
+            else
+                snprintf(urlBuf, sizeof(urlBuf), "http://%s:%u/", ipBuf, static_cast<unsigned>(Config::WEB_PORT));
+
+            String btnText = "🌐 ";
+            btnText += ipBuf;
+
+            JsonObject ipBtn = row1.add<JsonObject>();
+            ipBtn["text"] = btnText;
+            ipBtn["url"] = urlBuf;
+        }
+    }
+
+    if (isAdminRole(role))
+    {
+        JsonArray row2 = rows.add<JsonArray>();
+        JsonObject awBtn = row2.add<JsonObject>();
+        awBtn["text"] = "🚪 Away";
+        awBtn["callback_data"] = "aw:menu";
+
+        JsonObject usrBtn = row2.add<JsonObject>();
+        usrBtn["text"] = "👥 Доступ";
+        usrBtn["callback_data"] = "usr:list";
+    }
+
+    String out;
+    serializeJson(kb, out);
+    return out;
 }
 
 void TelegramBot::copyUtf8Safe(char *dst, size_t dstSize, const char *src)
@@ -1045,6 +1092,83 @@ void TelegramBot::broadcast(const AppSettings &cfg, const String &text, bool sil
     }
 }
 
+void TelegramBot::syncChatCommands(const AppSettings &cfg, int64_t chatId, TgRole role)
+{
+    if (paused_.load() || WiFi.status() != WL_CONNECTED || chatId == 0)
+        return;
+
+    if (!isAdminRole(role))
+    {
+        deleteChatCommands(cfg, chatId);
+        return;
+    }
+
+    WiFiClientSecure client;
+    client.setInsecure();
+    client.setTimeout(TLS_TIMEOUT_SEC);
+
+    HTTPClient http;
+    http.setConnectTimeout(HTTP_CONNECT_MS);
+    http.setTimeout(HTTP_READ_MS);
+
+    String url = "https://api.telegram.org/bot";
+    url += cfg.tgToken;
+    url += "/setMyCommands";
+
+    if (!http.begin(client, url))
+        return;
+    http.addHeader("Content-Type", "application/json");
+
+    char body[896];
+    snprintf(body, sizeof(body),
+             "{\"scope\":{\"type\":\"chat\",\"chat_id\":%lld},"
+             "\"commands\":["
+             "{\"command\":\"status\",\"description\":\"Стан інвертора та АКБ\"},"
+             "{\"command\":\"today\",\"description\":\"Статистика за сьогодні\"},"
+             "{\"command\":\"away\",\"description\":\"Керування режимом Away\"},"
+             "{\"command\":\"invite\",\"description\":\"Лінк-запрошення User / Admin\"},"
+             "{\"command\":\"users\",\"description\":\"Список доступу\"},"
+             "{\"command\":\"leave\",\"description\":\"Відписатися від сповіщень\"},"
+             "{\"command\":\"help\",\"description\":\"Довідка\"}"
+             "]}",
+             static_cast<long long>(chatId));
+
+    http.POST(body);
+    http.end();
+    client.stop();
+}
+
+void TelegramBot::deleteChatCommands(const AppSettings &cfg, int64_t chatId)
+{
+    if (paused_.load() || WiFi.status() != WL_CONNECTED || chatId == 0)
+        return;
+
+    WiFiClientSecure client;
+    client.setInsecure();
+    client.setTimeout(TLS_TIMEOUT_SEC);
+
+    HTTPClient http;
+    http.setConnectTimeout(HTTP_CONNECT_MS);
+    http.setTimeout(HTTP_READ_MS);
+
+    String url = "https://api.telegram.org/bot";
+    url += cfg.tgToken;
+    url += "/deleteMyCommands";
+
+    if (!http.begin(client, url))
+        return;
+    http.addHeader("Content-Type", "application/json");
+
+    char body[96];
+    snprintf(body, sizeof(body),
+             "{\"scope\":{\"type\":\"chat\",\"chat_id\":%lld}}",
+             static_cast<long long>(chatId));
+
+    http.POST(body);
+    http.end();
+    client.stop();
+}
+
 void TelegramBot::registerCommands(const AppSettings &cfg)
 {
     if (paused_.load() || WiFi.status() != WL_CONNECTED)
@@ -1068,21 +1192,48 @@ void TelegramBot::registerCommands(const AppSettings &cfg)
 
     const char *body =
         "{\"commands\":["
-        "{\"command\":\"status\",\"description\":\"Поточний стан інвертора та АКБ\"},"
-        "{\"command\":\"today\",\"description\":\"Статистика та вартість за сьогодні\"},"
-        "{\"command\":\"away\",\"description\":\"Меню керування Away (Admin)\"},"
-        "{\"command\":\"invite\",\"description\":\"Лінк-запрошення User/Admin (Admin)\"},"
-        "{\"command\":\"users\",\"description\":\"Список доступу (Admin)\"},"
+        "{\"command\":\"status\",\"description\":\"Стан інвертора та АКБ\"},"
+        "{\"command\":\"today\",\"description\":\"Статистика за сьогодні\"},"
         "{\"command\":\"leave\",\"description\":\"Відписатися від сповіщень\"},"
-        "{\"command\":\"help\",\"description\":\"Довідка по командах\"}"
+        "{\"command\":\"help\",\"description\":\"Довідка\"}"
         "]}";
 
     const int code = http.POST(body);
     http.end();
     client.stop();
 
-    if (code == 200)
-        commandsRegistered_ = true;
+    if (code != 200)
+        return;
+
+    commandsRegistered_ = true;
+
+    int64_t adminIds[MAX_USERS];
+    TgRole adminRoles[MAX_USERS];
+    size_t adminCount = 0;
+
+    if (xSemaphoreTake(dataMutex_, pdMS_TO_TICKS(150)) == pdTRUE)
+    {
+        for (size_t i = 0; i < userCount_; ++i)
+        {
+            const TgRole r = static_cast<TgRole>(users_[i].role);
+            if (isAdminRole(r))
+            {
+                adminIds[adminCount] = users_[i].chatId;
+                adminRoles[adminCount] = r;
+                ++adminCount;
+            }
+        }
+        xSemaphoreGive(dataMutex_);
+    }
+
+    for (size_t i = 0; i < adminCount; ++i)
+    {
+        if (paused_.load())
+            break;
+        syncChatCommands(cfg, adminIds[i], adminRoles[i]);
+        if (i + 1 < adminCount)
+            vTaskDelay(pdMS_TO_TICKS(50));
+    }
 }
 
 void TelegramBot::pollUpdates(const AppSettings &cfg)
@@ -1311,6 +1462,11 @@ void TelegramBot::buildUsersMessageAndKeyboard(TgRole actorRole, int64_t actorCh
     refBtn["text"] = "🔄 Оновити";
     refBtn["callback_data"] = "usr:list";
 
+    JsonArray backRow = rows.add<JsonArray>();
+    JsonObject backBtn = backRow.add<JsonObject>();
+    backBtn["text"] = "◀️ Назад";
+    backBtn["callback_data"] = "st:back";
+
     outMarkup = "";
     serializeJson(kb, outMarkup);
 }
@@ -1324,10 +1480,10 @@ void TelegramBot::handleCallback(const AppSettings &cfg, int64_t chatId, int64_t
         return;
     }
 
-    if (data == "st:ref")
+    if (data == "st:ref" || data == "st:back")
     {
-        answerCallbackQuery(cfg, cbId, "Оновлено");
-        editMessageText(cfg, chatId, msgId, buildStatusMessage(cfg), statusKbForRole(role));
+        answerCallbackQuery(cfg, cbId, (data == "st:ref") ? "Оновлено" : nullptr);
+        editMessageText(cfg, chatId, msgId, buildStatusMessage(cfg), buildStatusKeyboard(role).c_str());
         return;
     }
 
@@ -1379,6 +1535,7 @@ void TelegramBot::handleCallback(const AppSettings &cfg, int64_t chatId, int64_t
             char toast[48];
             snprintf(toast, sizeof(toast), "Видалено: %s", removedLabel);
             answerCallbackQuery(cfg, cbId, toast);
+            deleteChatCommands(cfg, targetId);
         }
         else
         {
@@ -1393,7 +1550,7 @@ void TelegramBot::handleCallback(const AppSettings &cfg, int64_t chatId, int64_t
     if (data == "aw:menu")
     {
         answerCallbackQuery(cfg, cbId, nullptr);
-        sendMessage(cfg, chatId, buildAwayMenuMessage(), false, KB_AWAY);
+        editMessageText(cfg, chatId, msgId, buildAwayMenuMessage(), KB_AWAY);
         return;
     }
 
@@ -1486,7 +1643,8 @@ void TelegramBot::handleCommand(const AppSettings &cfg, int64_t chatId, bool isP
             welcome += roleToStr(grantedRole);
             welcome += "\n\n";
             welcome += buildHelpMessage(cfg, grantedRole);
-            sendMessage(cfg, chatId, welcome, false, statusKbForRole(grantedRole));
+            sendMessage(cfg, chatId, welcome, false, buildStatusKeyboard(grantedRole).c_str());
+            syncChatCommands(cfg, chatId, grantedRole);
 
             if (ownerId != 0 && ownerId != chatId)
             {
@@ -1502,7 +1660,7 @@ void TelegramBot::handleCommand(const AppSettings &cfg, int64_t chatId, bool isP
         if (invRes == InviteResult::AlreadyHigher)
         {
             sendMessage(cfg, chatId, "ℹ️ У тебе вже є рівний або вищий доступ (роль не змінено).",
-                        false, statusKbForRole(grantedRole));
+                        false, buildStatusKeyboard(grantedRole).c_str());
             return;
         }
 
@@ -1539,7 +1697,7 @@ void TelegramBot::handleCommand(const AppSettings &cfg, int64_t chatId, bool isP
 
     if (cmd == "/status")
     {
-        sendMessage(cfg, chatId, buildStatusMessage(cfg), false, statusKbForRole(role));
+        sendMessage(cfg, chatId, buildStatusMessage(cfg), false, buildStatusKeyboard(role).c_str());
     }
     else if (cmd == "/today")
     {
@@ -1552,6 +1710,7 @@ void TelegramBot::handleCommand(const AppSettings &cfg, int64_t chatId, bool isP
         if (leaveUser(chatId, leftLabel, sizeof(leftLabel), ownerId))
         {
             sendMessage(cfg, chatId, "👋 Тебе відписано від сповіщень MUST Inverter Bot.", false, nullptr);
+            deleteChatCommands(cfg, chatId);
             if (ownerId != 0 && ownerId != chatId)
             {
                 char note[128];
@@ -1641,7 +1800,7 @@ void TelegramBot::handleCommand(const AppSettings &cfg, int64_t chatId, bool isP
     }
     else if (cmd == "/start" || cmd == "/help")
     {
-        sendMessage(cfg, chatId, buildHelpMessage(cfg, role), false, statusKbForRole(role));
+        sendMessage(cfg, chatId, buildHelpMessage(cfg, role), false, buildStatusKeyboard(role).c_str());
     }
 }
 
