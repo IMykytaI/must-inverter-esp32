@@ -14,6 +14,26 @@ SettingsManager::SettingsManager()
     applyDefaults(data_);
 }
 
+void SettingsManager::buildDefaultHostname(char *dst, size_t dstSize)
+{
+    if (!dst || dstSize == 0)
+        return;
+    const uint64_t mac = ESP.getEfuseMac();
+    const uint8_t b4 = static_cast<uint8_t>((mac >> 32) & 0xFF);
+    const uint8_t b5 = static_cast<uint8_t>((mac >> 40) & 0xFF);
+    snprintf(dst, dstSize, "must-%02x%02x", b4, b5);
+}
+
+void SettingsManager::buildDefaultApSsid(char *dst, size_t dstSize)
+{
+    if (!dst || dstSize == 0)
+        return;
+    const uint64_t mac = ESP.getEfuseMac();
+    const uint8_t b4 = static_cast<uint8_t>((mac >> 32) & 0xFF);
+    const uint8_t b5 = static_cast<uint8_t>((mac >> 40) & 0xFF);
+    snprintf(dst, dstSize, "MUST-Inverter-%02X%02X", b4, b5);
+}
+
 void SettingsManager::applyDefaults(AppSettings &cfg)
 {
     cfg = AppSettings{};
@@ -21,6 +41,7 @@ void SettingsManager::applyDefaults(AppSettings &cfg)
     strlcpy(cfg.wifiPass, Config::WIFI_PASS, sizeof(cfg.wifiPass));
     strlcpy(cfg.adminPass, Config::OTA_PASS, sizeof(cfg.adminPass));
     strlcpy(cfg.ntpServer, Config::DEFAULT_NTP_SERVER, sizeof(cfg.ntpServer));
+    buildDefaultHostname(cfg.hostname, sizeof(cfg.hostname));
     cfg.slaveId = Config::MUST_SLAVE_ID;
     cfg.baudRate = Config::RS485_BAUD;
 }
@@ -31,6 +52,32 @@ void SettingsManager::sanitize(AppSettings &cfg)
         strlcpy(cfg.adminPass, "admin", sizeof(cfg.adminPass));
     if (cfg.ntpServer[0] == '\0')
         strlcpy(cfg.ntpServer, Config::DEFAULT_NTP_SERVER, sizeof(cfg.ntpServer));
+    {
+        char cleanHost[sizeof(cfg.hostname)] = "";
+        size_t w = 0;
+        for (size_t i = 0; cfg.hostname[i] != '\0' && w + 1 < sizeof(cleanHost); ++i)
+        {
+            char c = cfg.hostname[i];
+            if (c == '.' && w > 0)
+                break; // Відсікаємо ".local", якщо ввели разом із доменом
+            if (c >= 'A' && c <= 'Z')
+                c = static_cast<char>(c - 'A' + 'a');
+            if (c == '_' || c == ' ')
+                c = '-';
+            const bool ok = (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '-';
+            if (!ok || (c == '-' && w == 0))
+                continue;
+            cleanHost[w++] = c;
+        }
+        while (w > 0 && cleanHost[w - 1] == '-')
+            --w;
+        cleanHost[w] = '\0';
+
+        if (w < 2)
+            buildDefaultHostname(cfg.hostname, sizeof(cfg.hostname));
+        else
+            strlcpy(cfg.hostname, cleanHost, sizeof(cfg.hostname));
+    }
     if (cfg.slaveId < 1 || cfg.slaveId > 247)
         cfg.slaveId = Config::MUST_SLAVE_ID;
     if (cfg.baudRate != 9600 && cfg.baudRate != 19200 && cfg.baudRate != 38400)
@@ -73,6 +120,8 @@ void SettingsManager::begin()
             strlcpy(loaded.adminPass, prefs.getString("adm_pass", "admin").c_str(), sizeof(loaded.adminPass));
         if (prefs.isKey("ntp_srv"))
             strlcpy(loaded.ntpServer, prefs.getString("ntp_srv", Config::DEFAULT_NTP_SERVER).c_str(), sizeof(loaded.ntpServer));
+        if (prefs.isKey("host"))
+            strlcpy(loaded.hostname, prefs.getString("host", "").c_str(), sizeof(loaded.hostname));
 
         loaded.slaveId = prefs.getUChar("mb_id", loaded.slaveId);
         loaded.baudRate = prefs.getUInt("mb_baud", loaded.baudRate);
@@ -126,27 +175,28 @@ bool SettingsManager::save(const AppSettings &next)
     // Only open NVS and write keys that actually changed
     const bool diffWifiSsid = strcmp(clean.wifiSsid, prev.wifiSsid) != 0;
     const bool diffWifiPass = strcmp(clean.wifiPass, prev.wifiPass) != 0;
-    const bool diffAdmPass  = strcmp(clean.adminPass, prev.adminPass) != 0;
-    const bool diffNtp      = strcmp(clean.ntpServer, prev.ntpServer) != 0;
-    const bool diffSlave    = clean.slaveId != prev.slaveId;
-    const bool diffBaud     = clean.baudRate != prev.baudRate;
-    const bool diffBattWh   = clean.batteryCapacityWh != prev.batteryCapacityWh;
-    const bool diffResSoc   = clean.reserveSocPct != prev.reserveSocPct;
-    const bool diffTarDay   = fabsf(clean.tariffDay - prev.tariffDay) > 0.0001f;
-    const bool diffTarNgt   = fabsf(clean.tariffNight - prev.tariffNight) > 0.0001f;
-    const bool diffTgEn     = clean.tgEnabled != prev.tgEnabled;
-    const bool diffTgTok    = strcmp(clean.tgToken, prev.tgToken) != 0;
-    const bool diffTgCid    = strcmp(clean.tgChatIds, prev.tgChatIds) != 0;
-    const bool diffTgS1     = clean.tgLowSoc1 != prev.tgLowSoc1;
-    const bool diffTgS2     = clean.tgLowSoc2 != prev.tgLowSoc2;
-    const bool diffTgQs     = clean.tgQuietStart != prev.tgQuietStart;
-    const bool diffTgQe     = clean.tgQuietEnd != prev.tgQuietEnd;
-    const bool diffAwayEn   = clean.awayEnabled != prev.awayEnabled;
-    const bool diffAwayAu   = clean.awayAuto != prev.awayAuto;
-    const bool diffAwayW    = clean.awayMaxLoadW != prev.awayMaxLoadW;
-    const bool diffAwayM    = clean.awayDelayMin != prev.awayDelayMin;
+    const bool diffAdmPass = strcmp(clean.adminPass, prev.adminPass) != 0;
+    const bool diffNtp = strcmp(clean.ntpServer, prev.ntpServer) != 0;
+    const bool diffHost = strcmp(clean.hostname, prev.hostname) != 0;
+    const bool diffSlave = clean.slaveId != prev.slaveId;
+    const bool diffBaud = clean.baudRate != prev.baudRate;
+    const bool diffBattWh = clean.batteryCapacityWh != prev.batteryCapacityWh;
+    const bool diffResSoc = clean.reserveSocPct != prev.reserveSocPct;
+    const bool diffTarDay = fabsf(clean.tariffDay - prev.tariffDay) > 0.0001f;
+    const bool diffTarNgt = fabsf(clean.tariffNight - prev.tariffNight) > 0.0001f;
+    const bool diffTgEn = clean.tgEnabled != prev.tgEnabled;
+    const bool diffTgTok = strcmp(clean.tgToken, prev.tgToken) != 0;
+    const bool diffTgCid = strcmp(clean.tgChatIds, prev.tgChatIds) != 0;
+    const bool diffTgS1 = clean.tgLowSoc1 != prev.tgLowSoc1;
+    const bool diffTgS2 = clean.tgLowSoc2 != prev.tgLowSoc2;
+    const bool diffTgQs = clean.tgQuietStart != prev.tgQuietStart;
+    const bool diffTgQe = clean.tgQuietEnd != prev.tgQuietEnd;
+    const bool diffAwayEn = clean.awayEnabled != prev.awayEnabled;
+    const bool diffAwayAu = clean.awayAuto != prev.awayAuto;
+    const bool diffAwayW = clean.awayMaxLoadW != prev.awayMaxLoadW;
+    const bool diffAwayM = clean.awayDelayMin != prev.awayDelayMin;
 
-    const bool anyChange = diffWifiSsid || diffWifiPass || diffAdmPass || diffNtp ||
+    const bool anyChange = diffWifiSsid || diffWifiPass || diffAdmPass || diffHost || diffNtp ||
                            diffSlave || diffBaud || diffBattWh || diffResSoc ||
                            diffTarDay || diffTarNgt || diffTgEn || diffTgTok ||
                            diffTgCid || diffTgS1 || diffTgS2 || diffTgQs || diffTgQe ||
@@ -163,27 +213,50 @@ bool SettingsManager::save(const AppSettings &next)
         return false;
     }
 
-    if (diffWifiSsid) prefs.putString("wifi_ssid", clean.wifiSsid);
-    if (diffWifiPass) prefs.putString("wifi_pass", clean.wifiPass);
-    if (diffAdmPass)  prefs.putString("adm_pass", clean.adminPass);
-    if (diffNtp)      prefs.putString("ntp_srv", clean.ntpServer);
-    if (diffSlave)    prefs.putUChar("mb_id", clean.slaveId);
-    if (diffBaud)     prefs.putUInt("mb_baud", clean.baudRate);
-    if (diffBattWh)   prefs.putUShort("batt_wh", clean.batteryCapacityWh);
-    if (diffResSoc)   prefs.putUChar("res_soc", clean.reserveSocPct);
-    if (diffTarDay)   prefs.putFloat("tar_day", clean.tariffDay);
-    if (diffTarNgt)   prefs.putFloat("tar_ngt", clean.tariffNight);
-    if (diffTgEn)     prefs.putBool("tg_en", clean.tgEnabled);
-    if (diffTgTok)    prefs.putString("tg_tok", clean.tgToken);
-    if (diffTgCid)    prefs.putString("tg_cid", clean.tgChatIds);
-    if (diffTgS1)     prefs.putUChar("tg_s1", clean.tgLowSoc1);
-    if (diffTgS2)     prefs.putUChar("tg_s2", clean.tgLowSoc2);
-    if (diffTgQs)     prefs.putUChar("tg_qs", clean.tgQuietStart);
-    if (diffTgQe)     prefs.putUChar("tg_qe", clean.tgQuietEnd);
-    if (diffAwayEn)   prefs.putBool("away_en", clean.awayEnabled);
-    if (diffAwayAu)   prefs.putBool("away_au", clean.awayAuto);
-    if (diffAwayW)    prefs.putUShort("away_w", clean.awayMaxLoadW);
-    if (diffAwayM)    prefs.putUChar("away_m", clean.awayDelayMin);
+    if (diffWifiSsid)
+        prefs.putString("wifi_ssid", clean.wifiSsid);
+    if (diffWifiPass)
+        prefs.putString("wifi_pass", clean.wifiPass);
+    if (diffAdmPass)
+        prefs.putString("adm_pass", clean.adminPass);
+    if (diffNtp)
+        prefs.putString("ntp_srv", clean.ntpServer);
+    if (diffHost)
+        prefs.putString("host", clean.hostname);
+    if (diffSlave)
+        prefs.putUChar("mb_id", clean.slaveId);
+    if (diffBaud)
+        prefs.putUInt("mb_baud", clean.baudRate);
+    if (diffBattWh)
+        prefs.putUShort("batt_wh", clean.batteryCapacityWh);
+    if (diffResSoc)
+        prefs.putUChar("res_soc", clean.reserveSocPct);
+    if (diffTarDay)
+        prefs.putFloat("tar_day", clean.tariffDay);
+    if (diffTarNgt)
+        prefs.putFloat("tar_ngt", clean.tariffNight);
+    if (diffTgEn)
+        prefs.putBool("tg_en", clean.tgEnabled);
+    if (diffTgTok)
+        prefs.putString("tg_tok", clean.tgToken);
+    if (diffTgCid)
+        prefs.putString("tg_cid", clean.tgChatIds);
+    if (diffTgS1)
+        prefs.putUChar("tg_s1", clean.tgLowSoc1);
+    if (diffTgS2)
+        prefs.putUChar("tg_s2", clean.tgLowSoc2);
+    if (diffTgQs)
+        prefs.putUChar("tg_qs", clean.tgQuietStart);
+    if (diffTgQe)
+        prefs.putUChar("tg_qe", clean.tgQuietEnd);
+    if (diffAwayEn)
+        prefs.putBool("away_en", clean.awayEnabled);
+    if (diffAwayAu)
+        prefs.putBool("away_au", clean.awayAuto);
+    if (diffAwayW)
+        prefs.putUShort("away_w", clean.awayMaxLoadW);
+    if (diffAwayM)
+        prefs.putUChar("away_m", clean.awayDelayMin);
 
     prefs.end();
 

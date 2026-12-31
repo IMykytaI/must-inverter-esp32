@@ -153,6 +153,7 @@ void MonitorWebServer::handleSettingsGet()
     doc["wifi_pass_set"] = (cfg.wifiPass[0] != '\0');
     doc["is_default_pass"] = (strcmp(cfg.adminPass, "admin") == 0);
     doc["ntp_server"] = cfg.ntpServer;
+    doc["hostname"] = cfg.hostname;
     doc["slave_id"] = cfg.slaveId;
     doc["baud_rate"] = cfg.baudRate;
     doc["batt_wh"] = cfg.batteryCapacityWh;
@@ -245,6 +246,14 @@ void MonitorWebServer::handleSettingsPost()
             strlcpy(next.ntpServer, v, sizeof(next.ntpServer));
             needReboot = true;
         }
+    }
+
+    if (doc["hostname"].is<const char *>())
+    {
+        const char *v = doc["hostname"];
+        if (strcmp(v, prev.hostname) != 0)
+            needReboot = true;
+        strlcpy(next.hostname, v, sizeof(next.hostname));
     }
 
     if (doc["slave_id"].is<int>())
@@ -770,6 +779,7 @@ void MonitorWebServer::handleTelemetry()
     doc["last_rx_hex"] = t.lastRxHex;
 
     doc["rssi"] = (WiFi.status() == WL_CONNECTED) ? WiFi.RSSI() : 0;
+    doc["hostname"] = settings_.get().hostname;
     doc["uptime_s"] = millis() / 1000;
     doc["free_heap"] = ESP.getFreeHeap();
 

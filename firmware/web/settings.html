@@ -225,6 +225,10 @@
           </label>
         </div>
         <div class="row">
+          <label>Hostname (mDNS .local)
+            <input id="hostname" type="text" maxlength="32" placeholder="Порожнє = must-XXXX">
+            <span id="hostHint" class="hint"></span>
+          </label>
           <label>NTP-сервер (час)
             <input id="ntp_server" type="text" maxlength="64" placeholder="pool.ntp.org">
           </label>
@@ -618,6 +622,9 @@ async function loadSettings() {
     $('wifi_ssid').value           = d.wifi_ssid || '';
     $('wifiPassHint').textContent  = d.wifi_pass_set ? 'Пароль збережено у NVS' : 'Пароль не задано';
     $('ntp_server').value          = d.ntp_server || 'pool.ntp.org';
+    $('hostname').value            = d.hostname || '';
+    $('hostHint').textContent      = d.hostname ? ('Адреса в мережі: http://' + d.hostname + '.local') : 'Залиш порожнім для авто-імені must-XXXX';
+    if (d.hostname) document.title = 'Налаштування — ' + d.hostname;
     $('batt_wh').value             = d.batt_wh;
     $('reserve_soc').value         = d.reserve_soc;
     $('tariff_day').value          = d.tariff_day;
@@ -679,6 +686,7 @@ $('cfgForm').addEventListener('submit', async e => {
     admin_pass:         newPass,
     confirm_admin_pass: confPass,
     ntp_server:         $('ntp_server').value.trim(),
+    hostname:           $('hostname').value.trim(),
     batt_wh:            numInt('batt_wh', 5120),
     reserve_soc:        numInt('reserve_soc', 10),
     tariff_day:         parseFloat($('tariff_day').value) || 0,

@@ -2,6 +2,7 @@
 #include <WiFi.h>
 #include <DNSServer.h>
 #include <ArduinoOTA.h>
+#include <ESPmDNS.h>
 #include <esp_task_wdt.h>
 #include <esp_idf_version.h>
 
@@ -47,7 +48,7 @@ static bool initWiFi(const AppSettings &cfg)
         WiFi.mode(WIFI_STA);
         WiFi.setTxPower(WIFI_POWER_15dBm);
         WiFi.config(INADDR_NONE, INADDR_NONE, INADDR_NONE, INADDR_NONE);
-        WiFi.setHostname(Config::HOSTNAME);
+        WiFi.setHostname(cfg.hostname);
         WiFi.begin(cfg.wifiSsid, cfg.wifiPass);
 
         Serial.printf("[WiFi] Connecting to %s", cfg.wifiSsid);
@@ -78,19 +79,21 @@ static bool initWiFi(const AppSettings &cfg)
         Serial.println("[WiFi] No SSID configured -> Starting AP Setup Mode");
     }
 
+    char apSsid[33];
+    SettingsManager::buildDefaultApSsid(apSsid, sizeof(apSsid));
     WiFi.mode(WIFI_AP);
     WiFi.setSleep(false);
     WiFi.setTxPower(WIFI_POWER_19_5dBm);
-    WiFi.softAP(Config::AP_SSID, Config::AP_PASS, 1, 0, 2);
+    WiFi.softAP(apSsid, Config::AP_PASS, 1, 0, 2);
     dnsServer.start(53, "*", WiFi.softAPIP());
     Serial.printf("[WiFi] AP SSID: %s | IP: %s\n",
-                  Config::AP_SSID, WiFi.softAPIP().toString().c_str());
+                  apSsid, WiFi.softAPIP().toString().c_str());
     return true;
 }
 
 static void initOTA(const AppSettings &cfg)
 {
-    ArduinoOTA.setHostname(Config::HOSTNAME);
+    ArduinoOTA.setHostname(cfg.hostname);
     ArduinoOTA.setPassword(cfg.adminPass);
     ArduinoOTA.onStart([]()
                        {
@@ -132,6 +135,7 @@ static void checkFactoryResetButton()
         else if ((millis() - bootBtnPressMs) >= Config::FACTORY_RESET_HOLD_MS)
         {
             Serial.println("[SYS] BOOT held 5s -> Factory reset!");
+            telegramBot.clearUsers();
             settings.factoryReset();
             delay(200);
             ESP.restart();
@@ -160,6 +164,11 @@ void setup()
     apModeActive = initWiFi(cfg);
     inverter.begin();
     initOTA(cfg);
+    if (!apModeActive && MDNS.begin(cfg.hostname))
+    {
+        MDNS.addService("http", "tcp", Config::WEB_PORT);
+        Serial.printf("[mDNS] Ready: http://%s.local\n", cfg.hostname);
+    }
     webServer.begin(apModeActive);
     telegramBot.begin();
 

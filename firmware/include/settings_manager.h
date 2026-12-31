@@ -12,14 +12,14 @@ enum class AwayOverride : uint8_t
 
 struct AwayRuntimeState
 {
-    bool         autoEnabled   = false;
-    bool         presenceKnown = false;
-    bool         presenceHome  = true;
-    uint32_t     lastSeenMs    = 0;
-    AwayOverride overrideMode  = AwayOverride::None;
-    bool         effectiveAway = false;
-    uint16_t     maxLoadW      = 450;
-    uint8_t      delayMin      = 10;
+    bool autoEnabled = false;
+    bool presenceKnown = false;
+    bool presenceHome = true;
+    uint32_t lastSeenMs = 0;
+    AwayOverride overrideMode = AwayOverride::None;
+    bool effectiveAway = false;
+    uint16_t maxLoadW = 450;
+    uint8_t delayMin = 10;
 };
 
 struct AppSettings
@@ -29,6 +29,7 @@ struct AppSettings
     char wifiPass[65] = "";
     char adminPass[33] = "admin";
     char ntpServer[65] = "pool.ntp.org";
+    char hostname[33] = "";
 
     // Modbus
     uint8_t slaveId = 4;
@@ -68,6 +69,8 @@ public:
     AwayRuntimeState updatePresence(bool isHome);
     AwayRuntimeState getAwayState() const;
     void factoryReset();
+    static void buildDefaultHostname(char *dst, size_t dstSize);
+    static void buildDefaultApSsid(char *dst, size_t dstSize);
 
 private:
     mutable SemaphoreHandle_t mutex_;
