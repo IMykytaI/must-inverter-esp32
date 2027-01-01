@@ -3,9 +3,27 @@
 #include <ArduinoJson.h>
 #include <Update.h>
 #include <WiFi.h>
+#include "config.h"
+#include <HTTPClient.h>
+#include <WiFiClientSecure.h>
+#include <stdlib.h>
+
+namespace
+{
+    struct GhOtaJob
+    {
+        MonitorWebServer *self;
+        char url[256];
+        char tag[24];
+        char md5[33];
+    };
+}
 
 MonitorWebServer::MonitorWebServer(uint16_t port, MustInverter &inverter, SettingsManager &settings, TelegramBot &tgBot)
-    : server_(port), inverter_(inverter), settings_(settings), tgBot_(tgBot) {}
+    : server_(port), inverter_(inverter), settings_(settings), tgBot_(tgBot)
+{
+    otaMutex_ = xSemaphoreCreateMutex();
+}
 
 bool MonitorWebServer::requireAdmin()
 {
@@ -90,6 +108,16 @@ void MonitorWebServer::begin(bool apMode)
 
     server_.on("/update", HTTP_GET, [this]()
                { handleOtaPage(); });
+
+    server_.on("/api/ota/info", HTTP_GET, [this]()
+               { handleOtaInfo(); });
+    server_.on("/api/ota/status", HTTP_GET, [this]()
+               { handleOtaStatus(); });
+    server_.on("/api/ota/github", HTTP_POST, [this]()
+               { handleOtaGithubPost(); });
+    server_.on("/api/ota/rollback", HTTP_POST, [this]()
+               { handleOtaRollbackPost(); });
+
     server_.on(
         "/update",
         HTTP_POST,
@@ -649,7 +677,11 @@ void MonitorWebServer::handleOtaUpload()
 
         if (!otaAuthorized_)
             return;
-
+        if (ghOtaRunning_.load())
+        {
+            otaError_ = "Триває оновлення з GitHub";
+            return;
+        }
         inverter_.setPaused(true);
         tgBot_.setPaused(true);
 
@@ -671,7 +703,7 @@ void MonitorWebServer::handleOtaUpload()
     }
     else if (upload.status == UPLOAD_FILE_WRITE)
     {
-        if (!otaAuthorized_ || !Update.isRunning())
+        if (!otaAuthorized_ || ghOtaRunning_.load() || !otaError_.isEmpty() || !Update.isRunning())
             return;
         yield();
         if (Update.write(upload.buf, upload.currentSize) != upload.currentSize)
@@ -679,7 +711,7 @@ void MonitorWebServer::handleOtaUpload()
     }
     else if (upload.status == UPLOAD_FILE_END)
     {
-        if (!otaAuthorized_)
+        if (!otaAuthorized_ || ghOtaRunning_.load() || !otaError_.isEmpty())
             return;
         yield();
         if (Update.end(true))
@@ -695,6 +727,8 @@ void MonitorWebServer::handleOtaUpload()
     }
     else if (upload.status == UPLOAD_FILE_ABORTED)
     {
+        if (ghOtaRunning_.load())
+            return;
         if (Update.isRunning())
             Update.abort();
         otaSuccess_ = false;
@@ -721,10 +755,415 @@ void MonitorWebServer::handleOtaComplete()
     }
     else
     {
-        inverter_.setPaused(false);
-        tgBot_.setPaused(false);
+        if (!ghOtaRunning_.load())
+        {
+            if (Update.isRunning())
+                Update.abort();
+            inverter_.setPaused(false);
+            tgBot_.setPaused(false);
+        }
         String msg = otaError_.isEmpty() ? "No firmware file received" : otaError_;
         server_.send(500, "text/plain", "Update Failed: " + msg);
+    }
+}
+
+const char *MonitorWebServer::ghOtaPhaseToStr(GhOtaPhase phase)
+{
+    switch (phase)
+    {
+    case GhOtaPhase::Waiting:
+        return "waiting";
+    case GhOtaPhase::Downloading:
+        return "downloading";
+    case GhOtaPhase::Rebooting:
+        return "rebooting";
+    case GhOtaPhase::Error:
+        return "error";
+    default:
+        return "idle";
+    }
+}
+
+void MonitorWebServer::setGhOtaStatus(GhOtaPhase phase, uint32_t written, uint32_t total, const char *msg, const char *tag)
+{
+    if (xSemaphoreTake(otaMutex_, pdMS_TO_TICKS(100)) == pdTRUE)
+    {
+        ghOtaStatus_.phase = phase;
+        ghOtaStatus_.written = written;
+        ghOtaStatus_.total = total;
+        if (msg)
+            strlcpy(ghOtaStatus_.message, msg, sizeof(ghOtaStatus_.message));
+        if (tag)
+            strlcpy(ghOtaStatus_.tag, tag, sizeof(ghOtaStatus_.tag));
+        xSemaphoreGive(otaMutex_);
+    }
+}
+
+bool MonitorWebServer::isValidGithubAssetUrl(const char *url)
+{
+    if (!url)
+        return false;
+    const size_t len = strlen(url);
+    if (len < 32 || len >= 250)
+        return false;
+
+    String prefix = "https://github.com/";
+    prefix += Config::GITHUB_REPO;
+    prefix += "/releases/download/";
+
+    if (strncmp(url, prefix.c_str(), prefix.length()) != 0)
+        return false;
+    if (len < 4 || strcmp(url + len - 4, ".bin") != 0)
+        return false;
+    if (strstr(url, "..") != nullptr)
+        return false;
+
+    for (size_t i = 0; i < len; ++i)
+    {
+        const unsigned char c = static_cast<unsigned char>(url[i]);
+        if (c <= 0x20 || c >= 0x7F || c == '@' || c == '?' || c == '#' || c == '\\')
+            return false;
+    }
+    return true;
+}
+
+bool MonitorWebServer::isValidMd5Hex(const char *md5)
+{
+    if (!md5 || strlen(md5) != 32)
+        return false;
+    for (size_t i = 0; i < 32; ++i)
+    {
+        const char c = md5[i];
+        const bool hex = (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F');
+        if (!hex)
+            return false;
+    }
+    return true;
+}
+
+void MonitorWebServer::handleOtaInfo()
+{
+    if (!requireAdmin())
+        return;
+
+    JsonDocument doc;
+    doc["version"] = Config::VERSION;
+    doc["repo"] = Config::GITHUB_REPO;
+    doc["hostname"] = settings_.get().hostname;
+    doc["can_rollback"] = Update.canRollBack();
+    doc["ap_mode"] = apMode_;
+    doc["wifi_connected"] = (WiFi.status() == WL_CONNECTED);
+    doc["busy"] = ghOtaRunning_.load();
+    doc["free_heap"] = ESP.getFreeHeap();
+
+    String out;
+    serializeJson(doc, out);
+    server_.send(200, "application/json", out);
+}
+
+void MonitorWebServer::handleOtaStatus()
+{
+    if (!requireAdmin())
+        return;
+
+    GhOtaStatus snap;
+    if (xSemaphoreTake(otaMutex_, pdMS_TO_TICKS(100)) == pdTRUE)
+    {
+        snap = ghOtaStatus_;
+        xSemaphoreGive(otaMutex_);
+    }
+
+    JsonDocument doc;
+    doc["phase"] = ghOtaPhaseToStr(snap.phase);
+    doc["written"] = snap.written;
+    doc["total"] = snap.total;
+    doc["tag"] = snap.tag;
+    doc["message"] = snap.message;
+
+    String out;
+    serializeJson(doc, out);
+    server_.send(200, "application/json", out);
+}
+
+void MonitorWebServer::handleOtaGithubPost()
+{
+    if (!requireAdmin())
+        return;
+
+    if (apMode_ || WiFi.status() != WL_CONNECTED)
+    {
+        server_.send(503, "application/json", "{\"ok\":false,\"error\":\"Немає підключення до Wi-Fi\"}");
+        return;
+    }
+
+    JsonDocument doc;
+    if (deserializeJson(doc, server_.arg("plain")) != DeserializationError::Ok)
+    {
+        server_.send(400, "application/json", "{\"ok\":false,\"error\":\"Некоректний JSON\"}");
+        return;
+    }
+
+    const char *url = doc["url"] | "";
+    const char *tag = doc["tag"] | "";
+    const char *md5 = doc["md5"] | "";
+
+    if (!isValidGithubAssetUrl(url))
+    {
+        server_.send(400, "application/json", "{\"ok\":false,\"error\":\"Недозволений URL прошивки\"}");
+        return;
+    }
+
+    if (md5[0] != '\0' && !isValidMd5Hex(md5))
+    {
+        server_.send(400, "application/json", "{\"ok\":false,\"error\":\"Некоректний формат MD5\"}");
+        return;
+    }
+
+    if (ghOtaRunning_.exchange(true))
+    {
+        server_.send(409, "application/json", "{\"ok\":false,\"error\":\"Оновлення вже виконується\"}");
+        return;
+    }
+
+    GhOtaJob *job = static_cast<GhOtaJob *>(calloc(1, sizeof(GhOtaJob)));
+    if (!job)
+    {
+        ghOtaRunning_.store(false);
+        server_.send(500, "application/json", "{\"ok\":false,\"error\":\"Недостатньо памʼяті\"}");
+        return;
+    }
+
+    job->self = this;
+    strlcpy(job->url, url, sizeof(job->url));
+    strlcpy(job->tag, tag, sizeof(job->tag));
+    strlcpy(job->md5, md5, sizeof(job->md5));
+
+    setGhOtaStatus(GhOtaPhase::Waiting, 0, 0, "Підготовка до завантаження...", job->tag);
+
+    const BaseType_t created = xTaskCreatePinnedToCore(
+        ghOtaTaskEntry, "GhOtaTask", 8192, job, 1, nullptr, 1);
+    if (created != pdPASS)
+    {
+        free(job);
+        ghOtaRunning_.store(false);
+        setGhOtaStatus(GhOtaPhase::Error, 0, 0, "Не вдалося запустити задачу оновлення");
+        server_.send(500, "application/json", "{\"ok\":false,\"error\":\"Помилка запуску задачі OTA\"}");
+        return;
+    }
+
+    server_.send(202, "application/json", "{\"ok\":true}");
+}
+
+void MonitorWebServer::handleOtaRollbackPost()
+{
+    if (!requireAdmin())
+        return;
+
+    if (ghOtaRunning_.load())
+    {
+        server_.send(409, "application/json", "{\"ok\":false,\"error\":\"Триває інше оновлення\"}");
+        return;
+    }
+
+    if (!Update.canRollBack())
+    {
+        server_.send(400, "application/json", "{\"ok\":false,\"error\":\"Резервний слот прошивки недоступний\"}");
+        return;
+    }
+
+    inverter_.setPaused(true);
+    tgBot_.setPaused(true);
+
+    if (!Update.rollBack())
+    {
+        inverter_.setPaused(false);
+        tgBot_.setPaused(false);
+        server_.send(500, "application/json", "{\"ok\":false,\"error\":\"Не вдалося перемкнути слот\"}");
+        return;
+    }
+
+    server_.send(200, "application/json", "{\"ok\":true}");
+    delay(400);
+    ESP.restart();
+}
+
+void MonitorWebServer::ghOtaTaskEntry(void *param)
+{
+    GhOtaJob *job = static_cast<GhOtaJob *>(param);
+    MonitorWebServer *self = job->self;
+    char url[sizeof(job->url)];
+    char tag[sizeof(job->tag)];
+    char md5[sizeof(job->md5)];
+    strlcpy(url, job->url, sizeof(url));
+    strlcpy(tag, job->tag, sizeof(tag));
+    strlcpy(md5, job->md5, sizeof(md5));
+    free(job);
+
+    self->runGithubOta(url, tag, md5);
+    vTaskDelete(nullptr);
+}
+
+void MonitorWebServer::runGithubOta(const char *url, const char *tag, const char *md5)
+{
+    inverter_.setPaused(true);
+    tgBot_.setPaused(true);
+
+    // Wait for any active Telegram TLS request to finish before opening a new TLS socket
+    setGhOtaStatus(GhOtaPhase::Waiting, 0, 0, "Зупинка фонових служб...", tag);
+    const uint32_t waitStart = millis();
+    while (tgBot_.isBusy() && (millis() - waitStart) < 10000UL)
+    {
+        vTaskDelay(pdMS_TO_TICKS(100));
+    }
+
+    WiFiClientSecure client;
+    client.setInsecure();
+    client.setTimeout(20);
+
+    HTTPClient http;
+    http.setFollowRedirects(HTTPC_STRICT_FOLLOW_REDIRECTS);
+    http.setRedirectLimit(5);
+    http.setConnectTimeout(15000);
+    http.setTimeout(20000);
+    http.setUserAgent("must-inverter-esp32");
+
+    setGhOtaStatus(GhOtaPhase::Downloading, 0, 0, "Зʼєднання з GitHub...", tag);
+
+    bool ok = false;
+    char errMsg[96] = "Невідома помилка оновлення";
+
+    if (!http.begin(client, url))
+    {
+        strlcpy(errMsg, "Не вдалося ініціалізувати HTTPS-зʼєднання", sizeof(errMsg));
+    }
+    else
+    {
+        const int code = http.GET();
+        if (code != HTTP_CODE_OK)
+        {
+            snprintf(errMsg, sizeof(errMsg), "GitHub повернув HTTP %d", code);
+        }
+        else
+        {
+            const int contentLen = http.getSize();
+            if (contentLen < 65536)
+            {
+                snprintf(errMsg, sizeof(errMsg), "Некоректний розмір файлу (%d Б)", contentLen);
+            }
+            else if (!Update.begin(static_cast<size_t>(contentLen), U_FLASH))
+            {
+                snprintf(errMsg, sizeof(errMsg), "Update.begin: %s", Update.errorString());
+            }
+            else
+            {
+                if (md5 && md5[0] != '\0')
+                {
+                    Update.setMD5(md5);
+                }
+
+                constexpr size_t BUF_SIZE = 2048;
+                uint8_t *buf = static_cast<uint8_t *>(malloc(BUF_SIZE));
+                if (!buf)
+                {
+                    Update.abort();
+                    strlcpy(errMsg, "Недостатньо RAM для буфера OTA", sizeof(errMsg));
+                }
+                else
+                {
+                    WiFiClient *stream = http.getStreamPtr();
+                    const uint32_t total = static_cast<uint32_t>(contentLen);
+                    uint32_t written = 0;
+                    uint32_t lastUiUpdateMs = 0;
+                    uint32_t lastDataMs = millis();
+                    bool writeFailed = false;
+
+                    setGhOtaStatus(GhOtaPhase::Downloading, 0, total, "Завантаження прошивки...", tag);
+
+                    while (written < total)
+                    {
+                        const size_t avail = stream->available();
+                        if (avail > 0)
+                        {
+                            const size_t rem = static_cast<size_t>(total - written);
+                            const size_t toRead = (avail < BUF_SIZE) ? ((avail < rem) ? avail : rem)
+                                                                     : ((BUF_SIZE < rem) ? BUF_SIZE : rem);
+                            const int n = stream->readBytes(buf, toRead);
+                            if (n > 0)
+                            {
+                                if (Update.write(buf, static_cast<size_t>(n)) != static_cast<size_t>(n))
+                                {
+                                    snprintf(errMsg, sizeof(errMsg), "Помилка запису flash: %s", Update.errorString());
+                                    writeFailed = true;
+                                    break;
+                                }
+                                written += static_cast<uint32_t>(n);
+                                lastDataMs = millis();
+
+                                if (millis() - lastUiUpdateMs >= 250UL || written == total)
+                                {
+                                    lastUiUpdateMs = millis();
+                                    setGhOtaStatus(GhOtaPhase::Downloading, written, total, "Завантаження та запис...", tag);
+                                    vTaskDelay(pdMS_TO_TICKS(1));
+                                }
+                            }
+                        }
+                        else
+                        {
+                            if (!http.connected() && stream->available() == 0)
+                            {
+                                strlcpy(errMsg, "Зʼєднання з GitHub обірвалося", sizeof(errMsg));
+                                writeFailed = true;
+                                break;
+                            }
+                            if (millis() - lastDataMs > 15000UL)
+                            {
+                                strlcpy(errMsg, "Таймаут завантаження з GitHub", sizeof(errMsg));
+                                writeFailed = true;
+                                break;
+                            }
+                            vTaskDelay(pdMS_TO_TICKS(5));
+                        }
+                    }
+
+                    free(buf);
+
+                    if (!writeFailed && written == total)
+                    {
+                        if (Update.end(false))
+                        {
+                            ok = true;
+                        }
+                        else
+                        {
+                            snprintf(errMsg, sizeof(errMsg), "Перевірка прошивки: %s", Update.errorString());
+                        }
+                    }
+                    else if (Update.isRunning())
+                    {
+                        Update.abort();
+                    }
+                }
+            }
+        }
+        http.end();
+    }
+    client.stop();
+
+    if (ok)
+    {
+        setGhOtaStatus(GhOtaPhase::Rebooting, ghOtaStatus_.total, ghOtaStatus_.total,
+                       "Оновлено! Перезавантаження ESP32...", tag);
+        vTaskDelay(pdMS_TO_TICKS(1500));
+        ESP.restart();
+    }
+    else
+    {
+        if (Update.isRunning())
+            Update.abort();
+        inverter_.setPaused(false);
+        tgBot_.setPaused(false);
+        setGhOtaStatus(GhOtaPhase::Error, 0, 0, errMsg, tag);
+        ghOtaRunning_.store(false);
     }
 }
 
@@ -811,6 +1250,7 @@ void MonitorWebServer::handleTelemetry()
 
     doc["rssi"] = (WiFi.status() == WL_CONNECTED) ? WiFi.RSSI() : 0;
     doc["hostname"] = settings_.get().hostname;
+    doc["fw_version"] = Config::VERSION;
     doc["uptime_s"] = millis() / 1000;
     doc["free_heap"] = ESP.getFreeHeap();
 

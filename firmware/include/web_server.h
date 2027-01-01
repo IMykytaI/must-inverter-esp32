@@ -1,5 +1,8 @@
 #pragma once
 #include <WebServer.h>
+#include <atomic>
+#include <freertos/FreeRTOS.h>
+#include <freertos/semphr.h>
 #include "must_inverter.h"
 #include "settings_manager.h"
 #include "telegram_bot.h"
@@ -22,6 +25,28 @@ private:
     bool otaAuthorized_ = false;
     bool otaSuccess_ = false;
     String otaError_;
+
+    enum class GhOtaPhase : uint8_t
+    {
+        Idle = 0,
+        Waiting = 1,
+        Downloading = 2,
+        Rebooting = 3,
+        Error = 4
+    };
+
+    struct GhOtaStatus
+    {
+        GhOtaPhase phase = GhOtaPhase::Idle;
+        uint32_t written = 0;
+        uint32_t total = 0;
+        char tag[24] = "";
+        char message[96] = "";
+    };
+
+    mutable SemaphoreHandle_t otaMutex_;
+    std::atomic<bool> ghOtaRunning_{false};
+    GhOtaStatus ghOtaStatus_;
 
     bool requireAdmin();
     void sendGzipAsset(const char *contentType, const uint8_t *data, size_t len, const char *etag);
@@ -52,4 +77,15 @@ private:
     void handleOtaPage();
     void handleOtaUpload();
     void handleOtaComplete();
+    void handleOtaInfo();
+    void handleOtaStatus();
+    void handleOtaGithubPost();
+    void handleOtaRollbackPost();
+
+    void setGhOtaStatus(GhOtaPhase phase, uint32_t written, uint32_t total, const char *msg, const char *tag = nullptr);
+    static bool isValidGithubAssetUrl(const char *url);
+    static bool isValidMd5Hex(const char *md5);
+    static const char *ghOtaPhaseToStr(GhOtaPhase phase);
+    static void ghOtaTaskEntry(void *param);
+    void runGithubOta(const char *url, const char *tag, const char *md5);
 };

@@ -41,6 +41,7 @@ public:
 
     void begin();
     void setPaused(bool paused);
+    bool isBusy() const;
     void requestTestMessage();
     TelegramStatus getStatus() const;
 
@@ -115,6 +116,7 @@ private:
     char lastToken_[65] = "";
 
     std::atomic<bool> paused_{false};
+    std::atomic<bool> busy_{false};
     std::atomic<bool> testRequested_{false};
 
     bool offsetSynced_ = false;

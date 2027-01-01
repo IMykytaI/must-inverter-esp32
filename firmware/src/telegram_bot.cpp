@@ -78,6 +78,11 @@ void TelegramBot::setPaused(bool paused)
     paused_.store(paused);
 }
 
+bool TelegramBot::isBusy() const
+{
+    return busy_.load();
+}
+
 void TelegramBot::requestTestMessage()
 {
     testRequested_.store(true);
@@ -849,72 +854,79 @@ void TelegramBot::taskLoop()
             continue;
         }
 
-        const AppSettings cfg = settings_.get();
-        const bool configured = (cfg.tgToken[0] != '\0');
-
-        // Якщо токен змінили або стерли — скидаємо кеш getMe, команди й активні лінки
-        if (strcmp(cfg.tgToken, lastToken_) != 0)
         {
-            strlcpy(lastToken_, cfg.tgToken, sizeof(lastToken_));
-            commandsRegistered_ = false;
-            offsetSynced_ = false;
-            nextUpdateId_ = 0;
-            lastGetMeAttemptMs_ = 0;
-            if (xSemaphoreTake(dataMutex_, pdMS_TO_TICKS(100)) == pdTRUE)
+            struct BusyGuard
             {
-                botUsername_[0] = '\0';
-                memset(invites_, 0, sizeof(invites_));
-                xSemaphoreGive(dataMutex_);
+                std::atomic<bool> &flag;
+                explicit BusyGuard(std::atomic<bool> &f) : flag(f) { flag.store(true); }
+                ~BusyGuard() { flag.store(false); }
+            } busyGuard(busy_);
+            const AppSettings cfg = settings_.get();
+            const bool configured = (cfg.tgToken[0] != '\0');
+
+            // Якщо токен змінили або стерли — скидаємо кеш getMe, команди й активні лінки
+            if (strcmp(cfg.tgToken, lastToken_) != 0)
+            {
+                strlcpy(lastToken_, cfg.tgToken, sizeof(lastToken_));
+                commandsRegistered_ = false;
+                offsetSynced_ = false;
+                nextUpdateId_ = 0;
+                lastGetMeAttemptMs_ = 0;
+                if (xSemaphoreTake(dataMutex_, pdMS_TO_TICKS(100)) == pdTRUE)
+                {
+                    botUsername_[0] = '\0';
+                    memset(invites_, 0, sizeof(invites_));
+                    xSemaphoreGive(dataMutex_);
+                }
+            }
+
+            if (xSemaphoreTake(statusMutex_, pdMS_TO_TICKS(50)) == pdTRUE)
+            {
+                status_.configured = configured;
+                status_.enabled = cfg.tgEnabled;
+                xSemaphoreGive(statusMutex_);
+            }
+
+            if (!configured || WiFi.status() != WL_CONNECTED)
+            {
+                testRequested_.store(false);
+                vTaskDelay(pdMS_TO_TICKS(1000));
+                continue;
+            }
+
+            // Автоматично дістаємо @username бота через /getMe (потрібен для deep links)
+            const bool needUsername = (getBotUsername().length() == 0);
+            if (needUsername && (lastGetMeAttemptMs_ == 0 || (millis() - lastGetMeAttemptMs_) >= GET_ME_RETRY_MS))
+            {
+                fetchBotUsername(cfg);
+                lastGetMeAttemptMs_ = millis();
+            }
+
+            if (testRequested_.exchange(false))
+            {
+                broadcast(cfg, "✅ Тестове повідомлення від MUST Inverter Monitor!\n\n" + buildStatusMessage(cfg), false, nullptr);
+            }
+
+            if (!cfg.tgEnabled)
+            {
+                vTaskDelay(pdMS_TO_TICKS(1000));
+                continue;
+            }
+
+            if (!commandsRegistered_)
+            {
+                registerCommands(cfg);
+            }
+
+            checkAlerts(cfg);
+
+            const uint32_t nowMs = millis();
+            if ((nowMs - lastPollMs_) >= POLL_UPDATES_MS)
+            {
+                pollUpdates(cfg);
+                lastPollMs_ = millis();
             }
         }
-
-        if (xSemaphoreTake(statusMutex_, pdMS_TO_TICKS(50)) == pdTRUE)
-        {
-            status_.configured = configured;
-            status_.enabled = cfg.tgEnabled;
-            xSemaphoreGive(statusMutex_);
-        }
-
-        if (!configured || WiFi.status() != WL_CONNECTED)
-        {
-            testRequested_.store(false);
-            vTaskDelay(pdMS_TO_TICKS(1000));
-            continue;
-        }
-
-        // Автоматично дістаємо @username бота через /getMe (потрібен для deep links)
-        const bool needUsername = (getBotUsername().length() == 0);
-        if (needUsername && (lastGetMeAttemptMs_ == 0 || (millis() - lastGetMeAttemptMs_) >= GET_ME_RETRY_MS))
-        {
-            fetchBotUsername(cfg);
-            lastGetMeAttemptMs_ = millis();
-        }
-
-        if (testRequested_.exchange(false))
-        {
-            broadcast(cfg, "✅ Тестове повідомлення від MUST Inverter Monitor!\n\n" + buildStatusMessage(cfg), false, nullptr);
-        }
-
-        if (!cfg.tgEnabled)
-        {
-            vTaskDelay(pdMS_TO_TICKS(1000));
-            continue;
-        }
-
-        if (!commandsRegistered_)
-        {
-            registerCommands(cfg);
-        }
-
-        checkAlerts(cfg);
-
-        const uint32_t nowMs = millis();
-        if ((nowMs - lastPollMs_) >= POLL_UPDATES_MS)
-        {
-            pollUpdates(cfg);
-            lastPollMs_ = millis();
-        }
-
         vTaskDelay(pdMS_TO_TICKS(500));
     }
 }
