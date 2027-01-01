@@ -5,6 +5,7 @@
 #include <freertos/semphr.h>
 #include "must_inverter.h"
 #include "settings_manager.h"
+#include "outage_schedule.h"
 
 enum class TgRole : uint8_t
 {
@@ -37,7 +38,7 @@ struct TelegramStatus
 class TelegramBot
 {
 public:
-    TelegramBot(MustInverter &inverter, SettingsManager &settings);
+    TelegramBot(MustInverter &inverter, SettingsManager &settings, OutageSchedule &outage);
 
     void begin();
     void setPaused(bool paused);
@@ -104,6 +105,7 @@ private:
 
     MustInverter &inverter_;
     SettingsManager &settings_;
+    OutageSchedule &outage_;
 
     mutable SemaphoreHandle_t statusMutex_;
     mutable SemaphoreHandle_t dataMutex_;
@@ -147,6 +149,7 @@ private:
     uint32_t lastAwayAlertMs_ = 0;
     uint32_t awayFastSinceMs_ = 0;
     uint32_t lastAwayFastAlertMs_ = 0;
+    uint32_t lastWarnedOutageEpoch_ = 0;
 
     static void taskEntry(void *param);
     void taskLoop();
@@ -200,6 +203,7 @@ private:
     static bool isQuietHour(const AppSettings &cfg);
     static String fmtDuration(uint32_t sec);
     static String fmtEtaClock(uint32_t etaEpoch);
+    static String fmtClockHm(uint32_t epoch);
 
     void recordResult(bool ok, const char *errMsg);
 };

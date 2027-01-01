@@ -118,6 +118,17 @@ void SettingsManager::sanitize(AppSettings &cfg)
             cfg.awayPresets[i].delayMin = 10;
         }
     }
+    if (strcmp(cfg.outageRegion, "kyiv") != 0 && strcmp(cfg.outageRegion, "kyiv-region") != 0)
+        cfg.outageRegion[0] = '\0';
+    if (cfg.outageQueue[0] < '1' || cfg.outageQueue[0] > '6' ||
+        cfg.outageQueue[1] != '.' ||
+        (cfg.outageQueue[2] != '1' && cfg.outageQueue[2] != '2') ||
+        cfg.outageQueue[3] != '\0')
+    {
+        strlcpy(cfg.outageQueue, "1.1", sizeof(cfg.outageQueue));
+    }
+    if (cfg.outageWarnMin > 60)
+        cfg.outageWarnMin = 15;
 }
 
 void SettingsManager::begin()
@@ -165,6 +176,9 @@ void SettingsManager::begin()
         {
             prefs.getBytes("away_pr", loaded.awayPresets, sizeof(loaded.awayPresets));
         }
+        strlcpy(loaded.outageRegion, prefs.getString("out_reg", "").c_str(), sizeof(loaded.outageRegion));
+        strlcpy(loaded.outageQueue, prefs.getString("out_q", "1.1").c_str(), sizeof(loaded.outageQueue));
+        loaded.outageWarnMin = prefs.getUChar("out_wm", loaded.outageWarnMin);
         prefs.end();
     }
 
@@ -220,12 +234,15 @@ bool SettingsManager::save(const AppSettings &next)
     const bool diffAwayFw = clean.awayFastLoadW != prev.awayFastLoadW;
     const bool diffAwayFm = clean.awayFastDelayMin != prev.awayFastDelayMin;
     const bool diffAwayPr = memcmp(clean.awayPresets, prev.awayPresets, sizeof(clean.awayPresets)) != 0;
+    const bool diffOutReg = strcmp(clean.outageRegion, prev.outageRegion) != 0;
+    const bool diffOutQ = strcmp(clean.outageQueue, prev.outageQueue) != 0;
+    const bool diffOutWm = clean.outageWarnMin != prev.outageWarnMin;
 
     const bool anyChange = diffWifiSsid || diffWifiPass || diffAdmPass || diffHost || diffNtp ||
                            diffSlave || diffBaud || diffBattWh || diffResSoc ||
                            diffTarDay || diffTarNgt || diffTgEn || diffTgTok ||
                            diffTgCid || diffTgS1 || diffTgS2 || diffTgQs || diffTgQe ||
-                           diffAwayEn || diffAwayAu || diffAwayW || diffAwayM || diffAwayFw || diffAwayFm || diffAwayPr;
+                           diffAwayEn || diffAwayAu || diffAwayW || diffAwayM || diffAwayFw || diffAwayFm || diffAwayPr || diffOutReg || diffOutQ || diffOutWm;
 
     if (!anyChange)
     {
@@ -288,6 +305,13 @@ bool SettingsManager::save(const AppSettings &next)
         prefs.putUChar("away_fm", clean.awayFastDelayMin);
     if (diffAwayPr)
         prefs.putBytes("away_pr", clean.awayPresets, sizeof(clean.awayPresets));
+
+    if (diffOutReg)
+        prefs.putString("out_reg", clean.outageRegion);
+    if (diffOutQ)
+        prefs.putString("out_q", clean.outageQueue);
+    if (diffOutWm)
+        prefs.putUChar("out_wm", clean.outageWarnMin);
 
     prefs.end();
 

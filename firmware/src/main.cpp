@@ -11,13 +11,15 @@
 #include "modbus_client.h"
 #include "must_inverter.h"
 #include "telegram_bot.h"
+#include "outage_schedule.h"
 #include "web_server.h"
 
 static SettingsManager settings;
 static ModbusRtuClient modbusClient(Serial1);
 static MustInverter inverter(modbusClient, settings);
-static TelegramBot telegramBot(inverter, settings);
-static MonitorWebServer webServer(Config::WEB_PORT, inverter, settings, telegramBot);
+static OutageSchedule outageSchedule;
+static TelegramBot telegramBot(inverter, settings, outageSchedule);
+static MonitorWebServer webServer(Config::WEB_PORT, inverter, settings, telegramBot, outageSchedule);
 static DNSServer dnsServer;
 
 static bool apModeActive = false;

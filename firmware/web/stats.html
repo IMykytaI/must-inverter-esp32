@@ -127,6 +127,30 @@
     </div>
   </section>
 
+  <section class="panel" id="monthsPanel" style="display:none;">
+  <div class="panel-head">
+    <h2>🗓️ Підсумки по місяцях</h2>
+    <span id="monthsCountLabel" style="font-size:.78rem;color:var(--muted);"></span>
+  </div>
+  <div style="overflow-x:auto;">
+    <table>
+      <thead>
+        <tr>
+          <th>Місяць</th>
+          <th class="num">Днів</th>
+          <th class="num">Всього (дім)</th>
+          <th class="num">З мережі</th>
+          <th class="num">Ніч</th>
+          <th class="num">Від АКБ</th>
+          <th class="num">Без світла</th>
+          <th class="num" id="mCostTh" style="display:none;">Вартість</th>
+        </tr>
+      </thead>
+      <tbody id="monthsBody"></tbody>
+    </table>
+  </div>
+</section>
+
 <script>
 const $ = id => document.getElementById(id);
 
@@ -462,11 +486,47 @@ function renderTable(rows) {
   `;
 }
 
+const MONTH_NAMES = ['Січень','Лютий','Березень','Квітень','Травень','Червень','Липень','Серпень','Вересень','Жовтень','Листопад','Грудень'];
+
+function fmtMonth(ym) {
+  if (!ym || ym.length < 7) return ym || '—';
+  const m = parseInt(ym.slice(5, 7), 10);
+  const y = ym.slice(0, 4);
+  return (m >= 1 && m <= 12) ? `${MONTH_NAMES[m - 1]} ${y}` : ym;
+}
+
+function renderMonths() {
+  const months = rawData.months || [];
+  const panel = $('monthsPanel');
+  if (!months.length) {
+    panel.style.display = 'none';
+    return;
+  }
+  panel.style.display = 'block';
+  const showCost = !!rawData.tariff_active;
+  $('mCostTh').style.display = showCost ? '' : 'none';
+  $('monthsCountLabel').textContent = `Місяців: ${months.length}`;
+  $('monthsBody').innerHTML = months.map(m => `
+    <tr class="${m.current ? 'today' : ''}">
+      <td>${fmtMonth(m.month)}${m.current ? ' (поточний)' : ''}</td>
+      <td class="num">${m.days || 0}</td>
+      <td class="num">${m.load_kwh.toFixed(2)} кВт·год</td>
+      <td class="num">${m.grid_kwh.toFixed(2)} кВт·год</td>
+      <td class="num">${(m.grid_night_kwh || 0).toFixed(2)}</td>
+      <td class="num">${m.dis_kwh.toFixed(2)}</td>
+      <td class="num">${fmtDur(m.batt_min)}</td>
+      ${showCost ? `<td class="num">${m.cost.toFixed(2)}</td>` : ''}
+    </tr>
+  `).join('');
+}
+
+
 function renderAll() {
   const rows = getSlice();
   renderKPIs(rows);
   drawChart();
   renderTable(rows);
+  renderMonths()
 }
 
 async function loadStats() {

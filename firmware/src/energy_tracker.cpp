@@ -7,12 +7,13 @@
 namespace
 {
     constexpr const char *NVS_NAMESPACE = "must_stats";
-    constexpr const char *KEY_HEADER    = "hdr";
-    constexpr const char *KEY_TODAY     = "today";
-    constexpr const char *KEY_DAYS      = "days";
-    constexpr const char *KEY_MODE      = "mstate";
-    constexpr uint32_t MIN_VALID_EPOCH  = 1704067200UL; // 2024-01-01
-    constexpr uint32_t MAX_RESTORE_AGE  = 5UL * 86400UL;
+    constexpr const char *KEY_HEADER = "hdr";
+    constexpr const char *KEY_TODAY = "today";
+    constexpr const char *KEY_DAYS = "days";
+    constexpr const char *KEY_MODE = "mstate";
+    constexpr const char *KEY_MONTHS = "months";
+    constexpr uint32_t MIN_VALID_EPOCH = 1704067200UL; // 2024-01-01
+    constexpr uint32_t MAX_RESTORE_AGE = 5UL * 86400UL;
 }
 
 DailyRecord EnergyTracker::upgradeV1(const DailyRecordV1 &oldRec)
@@ -96,13 +97,34 @@ void EnergyTracker::begin(const char *ntpServer)
                 savedModeValid_ = true;
             }
         }
+        bool monthsLoaded = false;
+        const size_t mLen = prefs.getBytesLength(KEY_MONTHS);
+        if (mLen > 0 && (mLen % sizeof(MonthlyRecord)) == 0)
+        {
+            const uint8_t mCnt = static_cast<uint8_t>(mLen / sizeof(MonthlyRecord));
+            if (mCnt <= MAX_HISTORY_MONTHS &&
+                prefs.getBytes(KEY_MONTHS, months_, mCnt * sizeof(MonthlyRecord)) == mCnt * sizeof(MonthlyRecord))
+            {
+                monthsCount_ = mCnt;
+                monthsLoaded = true;
+            }
+        }
         prefs.end();
+
+        if (!monthsLoaded && historyCount_ > 0)
+        {
+            for (uint8_t i = 0; i < historyCount_; ++i)
+            {
+                addDayToMonth(history_[i]);
+            }
+            migratedV1 = true; // Trigger one-time NVS save of backfilled months
+        }
     }
 
     if (migratedV1)
     {
         PersistedModeState dummy{};
-        saveToNvs(SAVE_TODAY | SAVE_DAYS, today_, history_, historyCount_, dummy);
+        saveToNvs(SAVE_TODAY | SAVE_DAYS | SAVE_MONTHS, today_, history_, historyCount_, months_, monthsCount_, dummy);
         headerWritten_ = true;
     }
 
@@ -115,6 +137,7 @@ void EnergyTracker::resetAll()
     today_ = DailyRecord{};
     pending_ = DailyRecord{};
     historyCount_ = 0;
+    monthsCount_ = 0;
     savedLoadWh_ = 0.0f;
     headerWritten_ = false;
     savedModeValid_ = false;
@@ -198,6 +221,46 @@ float EnergyTracker::calcCost(const DailyRecord &r, const AppSettings &cfg)
     return (dayWh / 1000.0f) * cfg.tariffDay + (nightWh / 1000.0f) * effNight;
 }
 
+void EnergyTracker::addDayToMonth(const DailyRecord &rec)
+{
+    if (rec.yyyymmdd == 0)
+        return;
+    const uint32_t ym = rec.yyyymmdd / 100;
+    for (uint8_t i = 0; i < monthsCount_; ++i)
+    {
+        if (months_[i].yyyymm == ym)
+        {
+            months_[i].loadWh += rec.loadWh;
+            months_[i].gridImportWh += rec.gridImportWh;
+            months_[i].gridNightWh += rec.gridNightWh;
+            months_[i].battChargeWh += rec.battChargeWh;
+            months_[i].battDischargeWh += rec.battDischargeWh;
+            months_[i].onBatterySec += rec.onBatterySec;
+            if (months_[i].daysCount < 31)
+                months_[i].daysCount++;
+            return;
+        }
+    }
+    MonthlyRecord m{};
+    m.yyyymm = ym;
+    m.loadWh = rec.loadWh;
+    m.gridImportWh = rec.gridImportWh;
+    m.gridNightWh = rec.gridNightWh;
+    m.battChargeWh = rec.battChargeWh;
+    m.battDischargeWh = rec.battDischargeWh;
+    m.onBatterySec = rec.onBatterySec;
+    m.daysCount = 1;
+    if (monthsCount_ < MAX_HISTORY_MONTHS)
+    {
+        months_[monthsCount_++] = m;
+    }
+    else
+    {
+        memmove(&months_[0], &months_[1], (MAX_HISTORY_MONTHS - 1) * sizeof(MonthlyRecord));
+        months_[MAX_HISTORY_MONTHS - 1] = m;
+    }
+}
+
 void EnergyTracker::archiveDay(const DailyRecord &rec)
 {
     if (rec.yyyymmdd == 0)
@@ -213,6 +276,7 @@ void EnergyTracker::archiveDay(const DailyRecord &rec)
         history_[historyCount_ - 1] = rec;
         return;
     }
+    addDayToMonth(rec);
     if (historyCount_ < MAX_HISTORY_DAYS)
     {
         history_[historyCount_++] = rec;
@@ -391,7 +455,7 @@ uint8_t EnergyTracker::update(const InverterTelemetry &t)
             today_ = DailyRecord{};
             today_.yyyymmdd = ymd;
             savedLoadWh_ = 0.0f;
-            saveFlags |= (SAVE_TODAY | SAVE_DAYS);
+            saveFlags |= (SAVE_TODAY | SAVE_DAYS | SAVE_MONTHS);
         }
         if (pending_.loadWh > 0.0f || pending_.gridImportWh > 0.0f ||
             pending_.battChargeWh > 0.0f || pending_.battDischargeWh > 0.0f || pending_.onBatterySec > 0)
@@ -490,14 +554,16 @@ uint8_t EnergyTracker::update(const InverterTelemetry &t)
 }
 
 void EnergyTracker::copyPersistData(DailyRecord &outToday, DailyRecord *outDays, uint8_t &outCount,
+                                    MonthlyRecord *outMonths, uint8_t &outMonthsCount,
                                     PersistedModeState &outMode) const
 {
     outToday = today_;
     outCount = historyCount_;
     if (outCount > 0)
-    {
         memcpy(outDays, history_, outCount * sizeof(DailyRecord));
-    }
+    outMonthsCount = monthsCount_;
+    if (outMonthsCount > 0)
+        memcpy(outMonths, months_, outMonthsCount * sizeof(MonthlyRecord));
     outMode.magic = MODE_MAGIC_V1;
     outMode.onBattery = onBattery_ ? 1 : 0;
     outMode.startSoc = outageStartSoc_;
@@ -506,17 +572,14 @@ void EnergyTracker::copyPersistData(DailyRecord &outToday, DailyRecord *outDays,
 }
 
 void EnergyTracker::saveToNvs(uint8_t flags, const DailyRecord &todayData, const DailyRecord *daysData,
-                              uint8_t daysCount, const PersistedModeState &modeData)
+                              uint8_t daysCount, const MonthlyRecord *monthsData, uint8_t monthsCount,
+                              const PersistedModeState &modeData)
 {
     if (flags == 0)
-    {
         return;
-    }
     Preferences prefs;
     if (!prefs.begin(NVS_NAMESPACE, false))
-    {
         return;
-    }
     if (flags & SAVE_DAYS)
     {
         PersistHeader hdr{};
@@ -524,18 +587,17 @@ void EnergyTracker::saveToNvs(uint8_t flags, const DailyRecord &todayData, const
         hdr.dayCount = (daysCount <= MAX_HISTORY_DAYS) ? daysCount : MAX_HISTORY_DAYS;
         prefs.putBytes(KEY_HEADER, &hdr, sizeof(PersistHeader));
         if (hdr.dayCount > 0)
-        {
             prefs.putBytes(KEY_DAYS, daysData, hdr.dayCount * sizeof(DailyRecord));
-        }
+    }
+    if ((flags & SAVE_MONTHS) && monthsData && monthsCount > 0)
+    {
+        const uint8_t mc = (monthsCount <= MAX_HISTORY_MONTHS) ? monthsCount : MAX_HISTORY_MONTHS;
+        prefs.putBytes(KEY_MONTHS, monthsData, mc * sizeof(MonthlyRecord));
     }
     if (flags & SAVE_TODAY)
-    {
         prefs.putBytes(KEY_TODAY, &todayData, sizeof(DailyRecord));
-    }
     if (flags & SAVE_MODE)
-    {
         prefs.putBytes(KEY_MODE, &modeData, sizeof(PersistedModeState));
-    }
     prefs.end();
 }
 
@@ -686,6 +748,75 @@ void EnergyTracker::appendStatsJson(String &out, const AppSettings &cfg) const
     for (int i = static_cast<int>(historyCount_) - 1; i >= 0; --i)
     {
         appendRec(history_[i], false, false);
+    }
+    out += "],\"months\":[";
+
+    MonthlyRecord mList[MAX_HISTORY_MONTHS + 1];
+    uint8_t mCnt = monthsCount_;
+    if (mCnt > 0)
+        memcpy(mList, months_, mCnt * sizeof(MonthlyRecord));
+
+    const uint32_t curYm = snap.today.yyyymmdd / 100;
+    if (curYm > 0)
+    {
+        bool found = false;
+        for (uint8_t i = 0; i < mCnt; ++i)
+        {
+            if (mList[i].yyyymm == curYm)
+            {
+                mList[i].loadWh += snap.today.loadWh;
+                mList[i].gridImportWh += snap.today.gridImportWh;
+                mList[i].gridNightWh += snap.today.gridNightWh;
+                mList[i].battChargeWh += snap.today.battChargeWh;
+                mList[i].battDischargeWh += snap.today.battDischargeWh;
+                mList[i].onBatterySec += snap.today.onBatterySec;
+                if (mList[i].daysCount < 31)
+                    mList[i].daysCount++;
+                found = true;
+                break;
+            }
+        }
+        if (!found)
+        {
+            MonthlyRecord cur{};
+            cur.yyyymm = curYm;
+            cur.loadWh = snap.today.loadWh;
+            cur.gridImportWh = snap.today.gridImportWh;
+            cur.gridNightWh = snap.today.gridNightWh;
+            cur.battChargeWh = snap.today.battChargeWh;
+            cur.battDischargeWh = snap.today.battDischargeWh;
+            cur.onBatterySec = snap.today.onBatterySec;
+            cur.daysCount = 1;
+            mList[mCnt++] = cur;
+        }
+    }
+
+    for (int i = static_cast<int>(mCnt) - 1; i >= 0; --i)
+    {
+        const MonthlyRecord &m = mList[i];
+        DailyRecord tmp{};
+        tmp.gridImportWh = m.gridImportWh;
+        tmp.gridNightWh = m.gridNightWh;
+        char ymBuf[12];
+        snprintf(ymBuf, sizeof(ymBuf), "%04lu-%02lu",
+                 static_cast<unsigned long>(m.yyyymm / 100),
+                 static_cast<unsigned long>(m.yyyymm % 100));
+        char row[210];
+        if (i < static_cast<int>(mCnt) - 1)
+            out += ',';
+        snprintf(row, sizeof(row),
+                 "{\"month\":\"%s\",\"current\":%s,\"days\":%u,\"load_kwh\":%.3f,\"grid_kwh\":%.3f,\"grid_night_kwh\":%.3f,\"chg_kwh\":%.3f,\"dis_kwh\":%.3f,\"batt_min\":%lu,\"cost\":%.2f}",
+                 ymBuf,
+                 (m.yyyymm == curYm) ? "true" : "false",
+                 static_cast<unsigned>(m.daysCount),
+                 m.loadWh / 1000.0f,
+                 m.gridImportWh / 1000.0f,
+                 m.gridNightWh / 1000.0f,
+                 m.battChargeWh / 1000.0f,
+                 m.battDischargeWh / 1000.0f,
+                 static_cast<unsigned long>(m.onBatterySec / 60),
+                 calcCost(tmp, cfg));
+        out += row;
     }
     out += "]}";
 }

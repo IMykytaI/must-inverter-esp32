@@ -71,6 +71,11 @@ struct AppSettings
         {450, 10},
         {700, 5},
         {1000, 3}};
+
+    // Outage Schedule (uapowerguardkit/outage-data-ua)
+    char outageRegion[20] = "";  // "", "kyiv", "kyiv-region"
+    char outageQueue[8] = "1.1"; // "1.1" .. "6.2"
+    uint8_t outageWarnMin = 15;  // pre-outage warning (0 = disabled)
 };
 
 class SettingsManager

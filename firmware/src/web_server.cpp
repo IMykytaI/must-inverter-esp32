@@ -19,8 +19,8 @@ namespace
     };
 }
 
-MonitorWebServer::MonitorWebServer(uint16_t port, MustInverter &inverter, SettingsManager &settings, TelegramBot &tgBot)
-    : server_(port), inverter_(inverter), settings_(settings), tgBot_(tgBot)
+MonitorWebServer::MonitorWebServer(uint16_t port, MustInverter &inverter, SettingsManager &settings, TelegramBot &tgBot, OutageSchedule &outage)
+    : server_(port), inverter_(inverter), settings_(settings), tgBot_(tgBot), outage_(outage)
 {
     otaMutex_ = xSemaphoreCreateMutex();
 }
@@ -213,6 +213,10 @@ void MonitorWebServer::handleSettingsGet()
         p["m"] = cfg.awayPresets[i].delayMin;
     }
 
+    doc["outage_region"] = cfg.outageRegion;
+    doc["outage_queue"] = cfg.outageQueue;
+    doc["outage_warn_min"] = cfg.outageWarnMin;
+
     String out;
     serializeJson(doc, out);
     server_.send(200, "application/json", out);
@@ -366,11 +370,32 @@ void MonitorWebServer::handleSettingsPost()
         }
     }
 
+    bool outageChanged = false;
+    if (doc["outage_region"].is<const char *>())
+    {
+        const char *v = doc["outage_region"];
+        if (strcmp(v, prev.outageRegion) != 0)
+            outageChanged = true;
+        strlcpy(next.outageRegion, v, sizeof(next.outageRegion));
+    }
+    if (doc["outage_queue"].is<const char *>())
+    {
+        const char *v = doc["outage_queue"];
+        if (strcmp(v, prev.outageQueue) != 0)
+            outageChanged = true;
+        strlcpy(next.outageQueue, v, sizeof(next.outageQueue));
+    }
+    if (doc["outage_warn_min"].is<int>())
+        next.outageWarnMin = static_cast<uint8_t>(doc["outage_warn_min"].as<int>());
+
     if (!settings_.save(next))
     {
         server_.send(500, "application/json", "{\"ok\":false,\"error\":\"NVS write failed\"}");
         return;
     }
+
+    if (outageChanged)
+        outage_.forceRefresh();
 
     JsonDocument resp;
     resp["ok"] = true;
@@ -1253,6 +1278,16 @@ void MonitorWebServer::handleTelemetry()
     doc["fw_version"] = Config::VERSION;
     doc["uptime_s"] = millis() / 1000;
     doc["free_heap"] = ESP.getFreeHeap();
+
+    const AppSettings cfg = settings_.get();
+    const OutageSummary sched = outage_.getSummary(cfg);
+    doc["outage_enabled"] = sched.enabled;
+    doc["outage_valid"] = sched.valid;
+    doc["outage_off_now"] = sched.scheduledOffNow;
+    doc["outage_next_ep"] = sched.nextEventEpoch;
+    doc["outage_end_ep"] = sched.nextEventEndEpoch;
+    doc["outage_queue"] = sched.queue;
+    doc["outage_err"] = sched.lastError;
 
     String out;
     serializeJson(doc, out);

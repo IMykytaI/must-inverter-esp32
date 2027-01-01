@@ -14,6 +14,7 @@
   .alert { display:none; margin-bottom:14px; padding:12px 14px; border-radius:12px; font-size:.88rem; font-weight:600; border:1px solid; }
   .alert.err { background:rgba(239,68,68,.15); border-color:rgba(239,68,68,.5); color:#fecaca; }
   .alert.warn { background:rgba(245,158,11,.15); border-color:rgba(245,158,11,.5); color:#fde68a; }
+  .alert.info { background:rgba(56,189,248,.12); border-color:rgba(56,189,248,.4); color:#bae6fd; }
   .grid { display:grid; grid-template-columns:repeat(2, 1fr); gap:14px; margin-bottom:16px; }
   @media (max-width: 620px) { .grid { grid-template-columns:1fr; } }
   .card { background:var(--card); border:1px solid var(--border); border-radius:16px; padding:18px; display:flex; flex-direction:column; gap:8px; }
@@ -47,6 +48,7 @@
   </header>
 
   <div id="alertBox" class="alert"></div>
+  <div id="schedBox" class="alert"></div>
 
   <main class="grid">
     <section class="card">
@@ -185,6 +187,40 @@ async function toggleAway() {
   }
 }
 
+function fmtHm(ep) {
+  return ep ? new Date(ep * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '';
+}
+
+function updateSchedule(d) {
+  const box = $('schedBox');
+  if (!d.outage_enabled || !d.outage_valid || !d.outage_next_ep) {
+    box.style.display = 'none';
+    return;
+  }
+  const onBatt = (d.work_state === 2);
+  if (onBatt && d.outage_off_now) {
+    const onStr = fmtHm(d.outage_next_ep);
+    if (d.est_dir < 0 && d.est_eta && (d.est_eta + 900) < d.outage_next_ep) {
+      const diff = fmtDur(d.outage_next_ep - d.est_eta);
+      box.className = 'alert err';
+      box.textContent = `⚠️ За графіком (черга ${d.outage_queue}) світло о ${onStr} — АКБ може сісти на ~${diff} раніше`;
+    } else {
+      box.className = 'alert warn';
+      box.textContent = `📅 За графіком (черга ${d.outage_queue}) світло очікується о ${onStr}`;
+    }
+    box.style.display = 'block';
+  } else if (!onBatt && !d.outage_off_now) {
+    const range = d.outage_end_ep > d.outage_next_ep
+      ? `${fmtHm(d.outage_next_ep)}–${fmtHm(d.outage_end_ep)}`
+      : fmtHm(d.outage_next_ep);
+    box.className = 'alert info';
+    box.textContent = `📅 Наступне відключення (черга ${d.outage_queue}): ${range}`;
+    box.style.display = 'block';
+  } else {
+    box.style.display = 'none';
+  }
+}
+
 function updateAlert(d) {
   const box = $('alertBox');
   const hasErr = d.fault_valid && (d.err1 || d.err2 || d.err3);
@@ -224,6 +260,7 @@ async function refreshTelemetry() {
 
     renderAwayPill(d);
     updateAlert(d);
+    updateSchedule(d);
 
     if (d.bms_valid && d.bms_soc >= 0) {
       $('battMain').innerHTML = d.bms_soc + '<span class="unit">%</span>';

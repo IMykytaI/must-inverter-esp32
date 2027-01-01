@@ -6,11 +6,12 @@
 #include "must_inverter.h"
 #include "settings_manager.h"
 #include "telegram_bot.h"
+#include "outage_schedule.h"
 
 class MonitorWebServer
 {
 public:
-    MonitorWebServer(uint16_t port, MustInverter &inverter, SettingsManager &settings, TelegramBot &tgBot);
+    MonitorWebServer(uint16_t port, MustInverter &inverter, SettingsManager &settings, TelegramBot &tgBot, OutageSchedule &outage);
 
     void begin(bool apMode);
     void handleClient();
@@ -20,6 +21,7 @@ private:
     MustInverter &inverter_;
     SettingsManager &settings_;
     TelegramBot &tgBot_;
+    OutageSchedule &outage_;
     bool apMode_ = false;
 
     bool otaAuthorized_ = false;

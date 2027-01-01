@@ -351,6 +351,8 @@ void MustInverter::pollOnce()
     DailyRecord saveToday{};
     DailyRecord saveDays[EnergyTracker::MAX_HISTORY_DAYS];
     uint8_t saveDaysCount = 0;
+    MonthlyRecord saveMonths[EnergyTracker::MAX_HISTORY_MONTHS];
+    uint8_t saveMonthsCount = 0;
     PersistedModeState saveMode{};
 
     if (xSemaphoreTake(mutex_, pdMS_TO_TICKS(100)) == pdTRUE)
@@ -433,7 +435,7 @@ void MustInverter::pollOnce()
             persistFlags = tracker_.update(state_);
             if (persistFlags != 0)
             {
-                tracker_.copyPersistData(saveToday, saveDays, saveDaysCount, saveMode);
+                tracker_.copyPersistData(saveToday, saveDays, saveDaysCount, saveMonths, saveMonthsCount, saveMode);
             }
         }
         else
@@ -449,7 +451,7 @@ void MustInverter::pollOnce()
 
     if (persistFlags != 0 && !paused_.load())
     {
-        tracker_.saveToNvs(persistFlags, saveToday, saveDays, saveDaysCount, saveMode);
+        tracker_.saveToNvs(persistFlags, saveToday, saveDays, saveDaysCount, saveMonths, saveMonthsCount, saveMode);
     }
 
     // Якщо основний профіль мовчить >= 5 циклів поспіль — робимо 1 крок автопошуку

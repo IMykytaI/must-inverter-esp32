@@ -10,7 +10,7 @@ namespace Config
 #ifdef FW_VERSION_RAW
     constexpr const char *VERSION = MUST_STR(FW_VERSION_RAW);
 #else
-    constexpr const char *VERSION = "0.6.0";
+    constexpr const char *VERSION = "0.8.0";
 #endif
     constexpr const char *GITHUB_REPO = "IMykytaI/must-inverter-esp32";
 

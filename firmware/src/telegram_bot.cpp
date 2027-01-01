@@ -52,8 +52,8 @@ namespace
 
 }
 
-TelegramBot::TelegramBot(MustInverter &inverter, SettingsManager &settings)
-    : inverter_(inverter), settings_(settings)
+TelegramBot::TelegramBot(MustInverter &inverter, SettingsManager &settings, OutageSchedule &outage)
+    : inverter_(inverter), settings_(settings), outage_(outage)
 {
     statusMutex_ = xSemaphoreCreateMutex();
     dataMutex_ = xSemaphoreCreateMutex();
@@ -887,6 +887,11 @@ void TelegramBot::taskLoop()
                 xSemaphoreGive(statusMutex_);
             }
 
+            if (WiFi.status() == WL_CONNECTED)
+            {
+                outage_.pollIfDue(cfg);
+            }
+
             if (!configured || WiFi.status() != WL_CONNECTED)
             {
                 testRequested_.store(false);
@@ -1053,6 +1058,18 @@ String TelegramBot::fmtEtaClock(uint32_t etaEpoch)
     localtime_r(&ts, &tmLocal);
     char buf[20];
     snprintf(buf, sizeof(buf), " (до %02d:%02d)", tmLocal.tm_hour, tmLocal.tm_min);
+    return String(buf);
+}
+
+String TelegramBot::fmtClockHm(uint32_t epoch)
+{
+    if (epoch < MIN_VALID_EPOCH)
+        return "";
+    time_t ts = static_cast<time_t>(epoch);
+    struct tm tmLocal{};
+    localtime_r(&ts, &tmLocal);
+    char buf[8];
+    snprintf(buf, sizeof(buf), "%02d:%02d", tmLocal.tm_hour, tmLocal.tm_min);
     return String(buf);
 }
 
@@ -1962,6 +1979,7 @@ void TelegramBot::checkAlerts(const AppSettings &cfg)
     const InverterTelemetry t = inverter_.getSnapshot();
     const TrackerSnapshot s = inverter_.getTrackerSnapshot();
     const AwayRuntimeState away = settings_.getAwayState();
+    const OutageSummary out = outage_.getSummary(cfg);
     const uint32_t nowMs = millis();
     const bool silent = isQuietHour(cfg);
 
@@ -2030,6 +2048,23 @@ void TelegramBot::checkAlerts(const AppSettings &cfg)
                 msg += "\n⏳ Прогноз: ~" + fmtDuration(static_cast<uint32_t>(s.estMinutes) * 60) +
                        fmtEtaClock(s.estEtaEpoch);
             }
+
+            if (out.valid && out.scheduledOffNow && out.nextEventEpoch > 0)
+            {
+                msg += "\n📅 За графіком світло о " + fmtClockHm(out.nextEventEpoch);
+                if (s.estDirection < 0 && s.estEtaEpoch > 0 && (s.estEtaEpoch + 900UL) < out.nextEventEpoch)
+                {
+                    msg += "\n⚠️ АКБ може сісти на ~" + fmtDuration(out.nextEventEpoch - s.estEtaEpoch) + " раніше";
+                }
+            }
+
+            if (out.valid && !out.scheduledOffNow && out.nextEventEpoch > 0)
+            {
+                msg += "\n📅 Наступне відключення: " + fmtClockHm(out.nextEventEpoch);
+                if (out.nextEventEndEpoch > out.nextEventEpoch)
+                    msg += "–" + fmtClockHm(out.nextEventEndEpoch);
+            }
+
             broadcast(cfg, msg, silent);
         }
         else
@@ -2048,6 +2083,31 @@ void TelegramBot::checkAlerts(const AppSettings &cfg)
                 msg += buf;
             }
             broadcast(cfg, msg, silent);
+        }
+    }
+
+    if (!confirmedOnBatt_ && cfg.outageWarnMin > 0 &&
+        out.valid && !out.scheduledOffNow && out.nextEventEpoch > 0)
+    {
+        const time_t nowT = time(nullptr);
+        if (nowT >= static_cast<time_t>(MIN_VALID_EPOCH))
+        {
+            const uint32_t nowEp = static_cast<uint32_t>(nowT);
+            if (out.nextEventEpoch > nowEp &&
+                (out.nextEventEpoch - nowEp) <= static_cast<uint32_t>(cfg.outageWarnMin) * 60UL &&
+                lastWarnedOutageEpoch_ != out.nextEventEpoch)
+            {
+                lastWarnedOutageEpoch_ = out.nextEventEpoch;
+                const uint32_t remMin = (out.nextEventEpoch - nowEp + 59) / 60;
+                String msg = "⏳ За графіком (черга " + String(out.queue) + ") світло вимкнуть через ~" +
+                             String(remMin) + " хв (" + fmtClockHm(out.nextEventEpoch);
+                if (out.nextEventEndEpoch > out.nextEventEpoch)
+                    msg += "–" + fmtClockHm(out.nextEventEndEpoch);
+                msg += ")";
+                if (t.bmsValid && t.bmsSoc >= 0)
+                    msg += "\n🔋 Заряд АКБ: " + String(t.bmsSoc) + "%";
+                broadcast(cfg, msg, silent);
+            }
         }
     }
 
@@ -2390,6 +2450,24 @@ String TelegramBot::buildStatusMessage(const AppSettings &cfg) const
                  away.autoEnabled ? (away.overrideMode == AwayOverride::ForceOff ? " [ручн.]" : " [авто]") : "");
     }
     out += buf;
+    const OutageSummary sched = outage_.getSummary(cfg);
+    if (sched.valid && sched.nextEventEpoch > 0)
+    {
+        if (s.onBattery && sched.scheduledOffNow)
+        {
+            out += "\n📅 За графіком світло о " + fmtClockHm(sched.nextEventEpoch);
+            if (s.estDirection < 0 && s.estEtaEpoch > 0 && (s.estEtaEpoch + 900UL) < sched.nextEventEpoch)
+            {
+                out += "\n⚠️ АКБ може сісти на ~" + fmtDuration(sched.nextEventEpoch - s.estEtaEpoch) + " раніше";
+            }
+        }
+        else if (!s.onBattery && !sched.scheduledOffNow)
+        {
+            out += "\n📅 Наступне відключення: " + fmtClockHm(sched.nextEventEpoch);
+            if (sched.nextEventEndEpoch > sched.nextEventEpoch)
+                out += "–" + fmtClockHm(sched.nextEventEndEpoch);
+        }
+    }
     return out;
 }
 

@@ -156,6 +156,33 @@
     </section>
 
     <section class="panel">
+    <h2>📅 Графік відключень</h2>
+    <div class="row">
+      <label>Регіон
+        <select id="outage_region">
+          <option value="">Вимкнено</option>
+          <option value="kyiv">м. Київ</option>
+          <option value="kyiv-region">Київська обл.</option>
+        </select>
+      </label>
+      <label>Черга
+        <select id="outage_queue">
+          <option value="1.1">1.1</option><option value="1.2">1.2</option>
+          <option value="2.1">2.1</option><option value="2.2">2.2</option>
+          <option value="3.1">3.1</option><option value="3.2">3.2</option>
+          <option value="4.1">4.1</option><option value="4.2">4.2</option>
+          <option value="5.1">5.1</option><option value="5.2">5.2</option>
+          <option value="6.1">6.1</option><option value="6.2">6.2</option>
+        </select>
+      </label>
+      <label>Нагадувати в Telegram за (хв)
+        <input id="outage_warn_min" type="number" min="0" max="60" step="1" placeholder="0 = вимкнено">
+        <span class="hint">0 = вимкнено</span>
+      </label>
+    </div>
+  </section>
+
+    <section class="panel">
       <h2>🤖 Telegram-бот і режим «Поза домом»</h2>
       <div class="row">
         <label class="chk"><input id="tg_enabled" type="checkbox"> Сповіщення Telegram</label>
@@ -783,6 +810,9 @@ async function loadSettings() {
     $('away_delay_min').value      = d.away_delay_min;
     $('away_fast_load_w').value    = d.away_fast_load_w ?? 1500;
     $('away_fast_delay_min').value = d.away_fast_delay_min ?? 1;
+    $('outage_region').value   = d.outage_region || '';
+    $('outage_queue').value    = d.outage_queue || '1.1';
+    $('outage_warn_min').value = d.outage_warn_min ?? 15;
 
     const presets = Array.isArray(d.away_presets) ? d.away_presets : [];
     for (let i = 0; i < 4; i++) {
@@ -859,7 +889,11 @@ $('cfgForm').addEventListener('submit', async e => {
     away_delay_min:      numInt('away_delay_min', 10),
     away_fast_load_w:    numInt('away_fast_load_w', 0),
     away_fast_delay_min: numInt('away_fast_delay_min', 1),
+    outage_region:       $('outage_region').value,
+    outage_queue:        $('outage_queue').value,
+    outage_warn_min:     numInt('outage_warn_min', 15),
     away_presets:        presetsPayload
+    
   };
 
   try {
