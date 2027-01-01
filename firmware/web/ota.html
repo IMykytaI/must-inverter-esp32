@@ -151,6 +151,24 @@ function extractMd5(body) {
   return m ? m[1].toLowerCase() : '';
 }
 
+function formatNotes(body) {
+  return String(body || '')
+    .split(/\r?\n/)
+    .filter(line => {
+      const s = line.trim();
+      if (!s) return true;
+      if (/^\*\*ESP32-S3 Firmware/i.test(s)) return false;
+      if (/^-\s*(File|MD5):/i.test(s)) return false;
+      if (/^\*\*Full Changelog\*\*:/i.test(s)) return false;
+      return true;
+    })
+    .join('\n')
+    .replace(/\*\*(.*?)\*\*/g, '$1')
+    .replace(/`([^`]+)`/g, '$1')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
+}
+
 function waitAndReload() {
   setTimeout(async () => {
     try {
@@ -191,8 +209,9 @@ function renderSelectedNotes() {
   const idx = parseInt($('relSelect').value, 10);
   const rel = ghReleases[idx];
   const box = $('selNotes');
-  if (rel && rel.body && rel.body.trim()) {
-    box.textContent = rel.body.trim();
+  const notes = rel ? formatNotes(rel.body) : '';
+  if (notes) {
+    box.textContent = notes;
     box.style.display = 'block';
   } else {
     box.style.display = 'none';
@@ -257,8 +276,10 @@ async function checkGithub() {
       btn.textContent = '⬇️ Оновити до ' + latest.tag;
       btn.onclick = () => startGithubOta(latest);
       row.append(textWrap, btn);
-      if (latest.body.trim()) {
-        $('latestNotes').textContent = latest.body.trim();
+
+      const notes = formatNotes(latest.body);
+      if (notes) {
+        $('latestNotes').textContent = notes;
         $('latestNotes').style.display = 'block';
       }
     } else {
