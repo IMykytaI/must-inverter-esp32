@@ -44,29 +44,12 @@ namespace
 
     constexpr const char *KB_INVITE_MENU =
         "{\"inline_keyboard\":["
-        "[{\"text\":\"👤 Лінк для User\",\"callback_data\":\"inv:u\"},"
-        "{\"text\":\"🔑 Лінк для Admin\",\"callback_data\":\"inv:a\"}],"
+        "[{\"text\":\"👤 Для користувача\",\"callback_data\":\"inv:u\"},"
+        "{\"text\":\"🔑 Для адміна\",\"callback_data\":\"inv:a\"}],"
         "[{\"text\":\"👥 Доступ\",\"callback_data\":\"usr:list\"},"
         "{\"text\":\"◀️ Назад\",\"callback_data\":\"st:back\"}]"
         "]}";
 
-    constexpr const char *KB_AWAY =
-        "{\"inline_keyboard\":["
-        "[{\"text\":\"🚪 Увімк\",\"callback_data\":\"aw:on\"},"
-        "{\"text\":\"🏠 Вимк (VPN)\",\"callback_data\":\"aw:off\"},"
-        "{\"text\":\"🤖 Авто\",\"callback_data\":\"aw:auto\"}],"
-        "[{\"text\":\"300 Вт\",\"callback_data\":\"aw:300\"},"
-        "{\"text\":\"450 Вт\",\"callback_data\":\"aw:450\"},"
-        "{\"text\":\"700 Вт\",\"callback_data\":\"aw:700\"},"
-        "{\"text\":\"1000 Вт\",\"callback_data\":\"aw:1000\"}],"
-        "[{\"text\":\"◀️ Назад\",\"callback_data\":\"st:back\"}]"
-        "]}";
-
-    constexpr const char *KB_AWAY_QUICK =
-        "{\"inline_keyboard\":["
-        "[{\"text\":\"💻 Я по VPN — вимкнути\",\"callback_data\":\"aw:off\"},"
-        "{\"text\":\"⚡ Поріг 700 Вт\",\"callback_data\":\"aw:700\"}]"
-        "]}";
 }
 
 TelegramBot::TelegramBot(MustInverter &inverter, SettingsManager &settings)
@@ -131,6 +114,21 @@ const char *TelegramBot::roleToStr(TgRole role)
     }
 }
 
+const char *TelegramBot::roleToUk(TgRole role)
+{
+    switch (role)
+    {
+    case TgRole::Owner:
+        return "Власник";
+    case TgRole::Admin:
+        return "Адмін";
+    case TgRole::User:
+        return "Користувач";
+    default:
+        return "Немає";
+    }
+}
+
 const char *TelegramBot::roleIcon(TgRole role)
 {
     switch (role)
@@ -182,12 +180,111 @@ String TelegramBot::buildStatusKeyboard(TgRole role) const
     {
         JsonArray row2 = rows.add<JsonArray>();
         JsonObject awBtn = row2.add<JsonObject>();
-        awBtn["text"] = "🚪 Away";
+        awBtn["text"] = "🚪 Поза домом";
         awBtn["callback_data"] = "aw:menu";
 
         JsonObject usrBtn = row2.add<JsonObject>();
         usrBtn["text"] = "👥 Доступ";
         usrBtn["callback_data"] = "usr:list";
+    }
+
+    String out;
+    serializeJson(kb, out);
+    return out;
+}
+
+String TelegramBot::buildAwayKeyboard(const AppSettings &cfg, const AwayRuntimeState &st) const
+{
+    JsonDocument kb;
+    JsonArray rows = kb["inline_keyboard"].to<JsonArray>();
+
+    JsonArray ctrlRow = rows.add<JsonArray>();
+    JsonObject onBtn = ctrlRow.add<JsonObject>();
+    onBtn["text"] = "🚪 Увімк";
+    onBtn["callback_data"] = "aw:on";
+
+    JsonObject offBtn = ctrlRow.add<JsonObject>();
+    offBtn["text"] = "🏠 Вимк";
+    offBtn["callback_data"] = "aw:off";
+
+    if (st.autoEnabled)
+    {
+        JsonObject autoBtn = ctrlRow.add<JsonObject>();
+        autoBtn["text"] = "🤖 Авто";
+        autoBtn["callback_data"] = "aw:auto";
+    }
+
+    size_t activeIdx[AppSettings::AWAY_PRESET_COUNT];
+    size_t activeCount = 0;
+    for (size_t i = 0; i < AppSettings::AWAY_PRESET_COUNT; ++i)
+    {
+        if (cfg.awayPresets[i].loadW >= 50)
+            activeIdx[activeCount++] = i;
+    }
+
+    // 2 presets per row so labels never truncate on mobile screens
+    for (size_t k = 0; k < activeCount; k += 2)
+    {
+        JsonArray pRow = rows.add<JsonArray>();
+        for (size_t j = k; j < k + 2 && j < activeCount; ++j)
+        {
+            const size_t idx = activeIdx[j];
+            char txt[32];
+            char cb[16];
+            snprintf(txt, sizeof(txt), "%u Вт · %u хв",
+                     static_cast<unsigned>(cfg.awayPresets[idx].loadW),
+                     static_cast<unsigned>(cfg.awayPresets[idx].delayMin));
+            snprintf(cb, sizeof(cb), "aw:p:%u", static_cast<unsigned>(idx));
+
+            JsonObject btn = pRow.add<JsonObject>();
+            btn["text"] = txt;
+            btn["callback_data"] = cb;
+        }
+    }
+
+    JsonArray backRow = rows.add<JsonArray>();
+    JsonObject backBtn = backRow.add<JsonObject>();
+    backBtn["text"] = "◀️ Назад";
+    backBtn["callback_data"] = "st:back";
+
+    String out;
+    serializeJson(kb, out);
+    return out;
+}
+
+String TelegramBot::buildAwayQuickKeyboard(const AppSettings &cfg, const AwayRuntimeState &st, bool isEmergency) const
+{
+    JsonDocument kb;
+    JsonArray rows = kb["inline_keyboard"].to<JsonArray>();
+    JsonArray row = rows.add<JsonArray>();
+
+    JsonObject offBtn = row.add<JsonObject>();
+    offBtn["text"] = "🏠 Вимкнути режим";
+    offBtn["callback_data"] = "aw:off";
+
+    if (!isEmergency)
+    {
+        int bestIdx = -1;
+        uint16_t bestW = 0xFFFF;
+        for (size_t i = 0; i < AppSettings::AWAY_PRESET_COUNT; ++i)
+        {
+            const uint16_t w = cfg.awayPresets[i].loadW;
+            if (w > st.maxLoadW && w < bestW)
+            {
+                bestW = w;
+                bestIdx = static_cast<int>(i);
+            }
+        }
+        if (bestIdx >= 0)
+        {
+            char txt[32];
+            char cb[16];
+            snprintf(txt, sizeof(txt), "⚡ Поріг %u Вт", static_cast<unsigned>(bestW));
+            snprintf(cb, sizeof(cb), "aw:p:%d", bestIdx);
+            JsonObject upBtn = row.add<JsonObject>();
+            upBtn["text"] = txt;
+            upBtn["callback_data"] = cb;
+        }
     }
 
     String out;
@@ -1125,8 +1222,8 @@ void TelegramBot::syncChatCommands(const AppSettings &cfg, int64_t chatId, TgRol
              "\"commands\":["
              "{\"command\":\"status\",\"description\":\"Стан інвертора та АКБ\"},"
              "{\"command\":\"today\",\"description\":\"Статистика за сьогодні\"},"
-             "{\"command\":\"away\",\"description\":\"Керування режимом Away\"},"
-             "{\"command\":\"invite\",\"description\":\"Лінк-запрошення User / Admin\"},"
+             "{\"command\":\"away\",\"description\":\"Режим «Поза домом»\"},"
+             "{\"command\":\"invite\",\"description\":\"Посилання-запрошення\"},"
              "{\"command\":\"users\",\"description\":\"Список доступу\"},"
              "{\"command\":\"leave\",\"description\":\"Відписатися від сповіщень\"},"
              "{\"command\":\"help\",\"description\":\"Довідка\"}"
@@ -1384,7 +1481,7 @@ void TelegramBot::sendInviteLink(const AppSettings &cfg, int64_t chatId, int64_t
              "%s\n\n"
              "Перешли це посилання людині — після натискання Start доступ надається автоматично.",
              roleIcon(inv.role),
-             roleToStr(inv.role),
+             roleToUk(inv.role),
              static_cast<unsigned long>(inv.ttlSec / 60),
              inv.url);
 
@@ -1429,7 +1526,7 @@ void TelegramBot::buildUsersMessageAndKeyboard(TgRole actorRole, int64_t actorCh
             outText += " ";
             outText += snap[i].label;
             outText += " — ";
-            outText += roleToStr(r);
+            outText += roleToUk(r);
             if (snap[i].chatId == actorChatId)
                 outText += " (ти)";
             outText += "\n";
@@ -1550,51 +1647,89 @@ void TelegramBot::handleCallback(const AppSettings &cfg, int64_t chatId, int64_t
     if (data == "aw:menu")
     {
         answerCallbackQuery(cfg, cbId, nullptr);
-        editMessageText(cfg, chatId, msgId, buildAwayMenuMessage(), KB_AWAY);
+        const AwayRuntimeState st = settings_.getAwayState();
+        editMessageText(cfg, chatId, msgId, buildAwayMenuMessage(), buildAwayKeyboard(cfg, st).c_str());
         return;
     }
 
     if (data == "aw:on")
     {
-        settings_.setAway(true, 0);
+        settings_.setAway(true, 0, 0);
         awayHighSinceMs_ = 0;
         lastAwayAlertMs_ = 0;
-        lastEffectiveAway_ = settings_.getAwayState().effectiveAway;
-        answerCallbackQuery(cfg, cbId, "Away УВІМКНЕНО");
-        editMessageText(cfg, chatId, msgId, buildAwayMenuMessage(), KB_AWAY);
+        awayFastSinceMs_ = 0;
+        lastAwayFastAlertMs_ = 0;
+        const AwayRuntimeState st = settings_.getAwayState();
+        lastEffectiveAway_ = st.effectiveAway;
+        answerCallbackQuery(cfg, cbId, "Режим «Поза домом» УВІМК");
+        editMessageText(cfg, chatId, msgId, buildAwayMenuMessage(), buildAwayKeyboard(settings_.get(), st).c_str());
     }
     else if (data == "aw:off")
     {
-        settings_.setAway(false, 0);
+        settings_.setAway(false, 0, 0);
         awayHighSinceMs_ = 0;
         lastAwayAlertMs_ = 0;
-        lastEffectiveAway_ = settings_.getAwayState().effectiveAway;
-        answerCallbackQuery(cfg, cbId, "Away ВИМКНЕНО");
-        editMessageText(cfg, chatId, msgId, buildAwayMenuMessage(), KB_AWAY);
+        awayFastSinceMs_ = 0;
+        lastAwayFastAlertMs_ = 0;
+        const AwayRuntimeState st = settings_.getAwayState();
+        lastEffectiveAway_ = st.effectiveAway;
+        answerCallbackQuery(cfg, cbId, "Режим «Поза домом» ВИМК");
+        editMessageText(cfg, chatId, msgId, buildAwayMenuMessage(), buildAwayKeyboard(settings_.get(), st).c_str());
     }
     else if (data == "aw:auto")
     {
         settings_.clearAwayOverride();
         awayHighSinceMs_ = 0;
         lastAwayAlertMs_ = 0;
+        awayFastSinceMs_ = 0;
+        lastAwayFastAlertMs_ = 0;
         const AwayRuntimeState st = settings_.getAwayState();
         lastEffectiveAway_ = st.effectiveAway;
-        answerCallbackQuery(cfg, cbId, st.autoEnabled ? "Повернуто в Авто" : "Авто вимкнено в /settings");
-        editMessageText(cfg, chatId, msgId, buildAwayMenuMessage(), KB_AWAY);
+        answerCallbackQuery(cfg, cbId, st.autoEnabled ? "Повернуто в авторежим" : "Авторежим вимкнено в налаштуваннях");
+        editMessageText(cfg, chatId, msgId, buildAwayMenuMessage(), buildAwayKeyboard(settings_.get(), st).c_str());
+    }
+    else if (data.startsWith("aw:p:"))
+    {
+        const int idx = data.substring(5).toInt();
+        if (idx >= 0 && idx < static_cast<int>(AppSettings::AWAY_PRESET_COUNT) &&
+            cfg.awayPresets[idx].loadW >= 50)
+        {
+            const uint16_t w = cfg.awayPresets[idx].loadW;
+            const uint8_t m = cfg.awayPresets[idx].delayMin;
+            settings_.setAway(true, w, m);
+            awayHighSinceMs_ = 0;
+            lastAwayAlertMs_ = 0;
+            awayFastSinceMs_ = 0;
+            lastAwayFastAlertMs_ = 0;
+            const AwayRuntimeState st = settings_.getAwayState();
+            lastEffectiveAway_ = st.effectiveAway;
+            char toast[48];
+            snprintf(toast, sizeof(toast), "УВІМК (>%u Вт / %u хв)",
+                     static_cast<unsigned>(w), static_cast<unsigned>(m));
+            answerCallbackQuery(cfg, cbId, toast);
+            editMessageText(cfg, chatId, msgId, buildAwayMenuMessage(), buildAwayKeyboard(settings_.get(), st).c_str());
+        }
+        else
+        {
+            answerCallbackQuery(cfg, cbId, "Пресет вимкнено");
+        }
     }
     else if (data.startsWith("aw:"))
     {
         const long parsedW = data.substring(3).toInt();
         if (parsedW >= 50 && parsedW <= 10000)
         {
-            settings_.setAway(true, static_cast<uint16_t>(parsedW));
+            settings_.setAway(true, static_cast<uint16_t>(parsedW), 0);
             awayHighSinceMs_ = 0;
             lastAwayAlertMs_ = 0;
-            lastEffectiveAway_ = settings_.getAwayState().effectiveAway;
-            char toast[40];
-            snprintf(toast, sizeof(toast), "Away УВІМК (>%ld Вт)", parsedW);
+            awayFastSinceMs_ = 0;
+            lastAwayFastAlertMs_ = 0;
+            const AwayRuntimeState st = settings_.getAwayState();
+            lastEffectiveAway_ = st.effectiveAway;
+            char toast[44];
+            snprintf(toast, sizeof(toast), "УВІМК (>%ld Вт)", parsedW);
             answerCallbackQuery(cfg, cbId, toast);
-            editMessageText(cfg, chatId, msgId, buildAwayMenuMessage(), KB_AWAY);
+            editMessageText(cfg, chatId, msgId, buildAwayMenuMessage(), buildAwayKeyboard(settings_.get(), st).c_str());
         }
         else
         {
@@ -1640,7 +1775,7 @@ void TelegramBot::handleCommand(const AppSettings &cfg, int64_t chatId, bool isP
             welcome += "Твоя роль: ";
             welcome += roleIcon(grantedRole);
             welcome += " ";
-            welcome += roleToStr(grantedRole);
+            welcome += roleToUk(grantedRole);
             welcome += "\n\n";
             welcome += buildHelpMessage(cfg, grantedRole);
             sendMessage(cfg, chatId, welcome, false, buildStatusKeyboard(grantedRole).c_str());
@@ -1651,7 +1786,7 @@ void TelegramBot::handleCommand(const AppSettings &cfg, int64_t chatId, bool isP
                 char note[128];
                 snprintf(note, sizeof(note), "ℹ️ %s %s (%s)",
                          (invRes == InviteResult::Added) ? "Підключено" : "Підвищено до",
-                         label, roleToStr(grantedRole));
+                         label, roleToUk(grantedRole));
                 sendMessage(cfg, ownerId, String(note), true, nullptr);
             }
             return;
@@ -1754,13 +1889,14 @@ void TelegramBot::handleCommand(const AppSettings &cfg, int64_t chatId, bool isP
     {
         if (!isAdminRole(role))
         {
-            sendMessage(cfg, chatId, "⛔ Керування режимом Away доступне лише Admin.", false, nullptr);
+            sendMessage(cfg, chatId, "⛔ Керування режимом «Поза домом» доступне лише адміну.", false, nullptr);
             return;
         }
 
         if (arg.length() == 0)
         {
-            sendMessage(cfg, chatId, buildAwayMenuMessage(), false, KB_AWAY);
+            const AwayRuntimeState st = settings_.getAwayState();
+            sendMessage(cfg, chatId, buildAwayMenuMessage(), false, buildAwayKeyboard(cfg, st).c_str());
             return;
         }
 
@@ -1773,30 +1909,35 @@ void TelegramBot::handleCommand(const AppSettings &cfg, int64_t chatId, bool isP
         }
         else if (argLow == "on" || argLow == "1")
         {
-            settings_.setAway(true, 0);
+            settings_.setAway(true, 0, 0);
         }
         else if (argLow == "off" || argLow == "0")
         {
-            settings_.setAway(false, 0);
+            settings_.setAway(false, 0, 0);
         }
         else
         {
             const long parsedW = arg.toInt();
             if (parsedW >= 50 && parsedW <= 10000)
             {
-                settings_.setAway(true, static_cast<uint16_t>(parsedW));
+                settings_.setAway(true, static_cast<uint16_t>(parsedW), 0);
             }
             else
             {
-                sendMessage(cfg, chatId, "⚠️ Вкажи поріг 50–10000 Вт або натисни кнопку нижче:", false, KB_AWAY);
+                const AwayRuntimeState st = settings_.getAwayState();
+                sendMessage(cfg, chatId, "⚠️ Вкажи поріг 50–10000 Вт або обери кнопку нижче:",
+                            false, buildAwayKeyboard(cfg, st).c_str());
                 return;
             }
         }
 
         awayHighSinceMs_ = 0;
         lastAwayAlertMs_ = 0;
-        lastEffectiveAway_ = settings_.getAwayState().effectiveAway;
-        sendMessage(cfg, chatId, buildAwayMenuMessage(), false, KB_AWAY);
+        awayFastSinceMs_ = 0;
+        lastAwayFastAlertMs_ = 0;
+        const AwayRuntimeState st = settings_.getAwayState();
+        lastEffectiveAway_ = st.effectiveAway;
+        sendMessage(cfg, chatId, buildAwayMenuMessage(), false, buildAwayKeyboard(settings_.get(), st).c_str());
     }
     else if (cmd == "/start" || cmd == "/help")
     {
@@ -2017,26 +2158,78 @@ void TelegramBot::checkAlerts(const AppSettings &cfg)
         lastEffectiveAway_ = away.effectiveAway;
         awayHighSinceMs_ = 0;
         lastAwayAlertMs_ = 0;
+        awayFastSinceMs_ = 0;
+        lastAwayFastAlertMs_ = 0;
         if (away.autoEnabled && away.overrideMode == AwayOverride::None)
         {
-            char buf[200];
+            char buf[220];
             if (away.effectiveAway)
             {
                 snprintf(buf, sizeof(buf),
-                         "🚪 Auto-Away УВІМК (телефон поза Wi-Fi)\nПоріг: >%u Вт / %u хв",
+                         "🚪 Авторежим «Поза домом» УВІМК\nПоріг: >%u Вт / %u хв",
                          static_cast<unsigned>(away.maxLoadW),
                          static_cast<unsigned>(away.delayMin));
-                broadcast(cfg, String(buf), true, KB_AWAY_QUICK);
+                broadcast(cfg, String(buf), true, buildAwayQuickKeyboard(cfg, away, false).c_str());
             }
             else
             {
-                broadcast(cfg, "🏠 Auto-Away ВИМК (повернення додому)", true);
+                broadcast(cfg, "🏠 Авторежим «Поза домом» ВИМК (повернення додому)", true);
             }
         }
     }
 
     if (away.effectiveAway)
     {
+        char battBuf[32];
+        if (t.bmsValid && t.bmsSoc >= 0)
+            snprintf(battBuf, sizeof(battBuf), "%d%%", t.bmsSoc);
+        else
+            snprintf(battBuf, sizeof(battBuf), "%.1f В", t.batteryVoltage);
+
+        // Parallel emergency high-load watchdog (e.g., >1500 W for 1 min)
+        if (away.fastLoadW > 0 && away.fastLoadW > away.maxLoadW)
+        {
+            if (t.loadPowerW >= static_cast<int16_t>(away.fastLoadW))
+            {
+                if (awayFastSinceMs_ == 0)
+                {
+                    awayFastSinceMs_ = nowMs;
+                }
+                else
+                {
+                    const uint32_t fastDelayMs = static_cast<uint32_t>(away.fastDelayMin) * 60000UL;
+                    if ((nowMs - awayFastSinceMs_) >= fastDelayMs &&
+                        (lastAwayFastAlertMs_ == 0 || (nowMs - lastAwayFastAlertMs_) >= AWAY_FAST_COOLDOWN_MS))
+                    {
+                        lastAwayFastAlertMs_ = nowMs;
+                        lastAwayAlertMs_ = nowMs; // Avoid duplicate normal alert right after emergency
+                        const uint32_t heldSec = (nowMs - awayFastSinceMs_) / 1000;
+                        char buf[260];
+                        snprintf(buf, sizeof(buf),
+                                 "🚨 ВИСОКЕ НАВАНТАЖЕННЯ ПОЗА ДОМОМ!\n"
+                                 "🏠 Навантаження: %d Вт (екстр. поріг: >%u Вт)\n"
+                                 "⏱ Тримається: %s\n"
+                                 "🔋 АКБ: %s | %s",
+                                 t.loadPowerW,
+                                 static_cast<unsigned>(away.fastLoadW),
+                                 fmtDuration(heldSec).c_str(),
+                                 battBuf,
+                                 confirmedOnBatt_ ? "Від батареї" : "Від мережі");
+                        broadcast(cfg, String(buf), false, buildAwayQuickKeyboard(cfg, away, true).c_str());
+                    }
+                }
+            }
+            else if (t.loadPowerW + 50 < static_cast<int16_t>(away.fastLoadW))
+            {
+                awayFastSinceMs_ = 0;
+            }
+        }
+        else
+        {
+            awayFastSinceMs_ = 0;
+        }
+
+        // Standard away watchdog
         if (t.loadPowerW >= static_cast<int16_t>(away.maxLoadW))
         {
             if (awayHighSinceMs_ == 0)
@@ -2051,18 +2244,18 @@ void TelegramBot::checkAlerts(const AppSettings &cfg)
                 {
                     lastAwayAlertMs_ = nowMs;
                     const uint32_t heldSec = (nowMs - awayHighSinceMs_) / 1000;
-                    char buf[220];
+                    char buf[240];
                     snprintf(buf, sizeof(buf),
-                             "🚪 Away-тривога: щось залишилось увімкненим?\n"
-                             "🏠 Навантаження: %d Вт (поріг: %u Вт)\n"
+                             "🚪 Поза домом: підвищене навантаження\n"
+                             "🏠 Навантаження: %d Вт (поріг: >%u Вт)\n"
                              "⏱ Тримається: %s\n"
-                             "🔋 АКБ: %d%% | %s",
+                             "🔋 АКБ: %s | %s",
                              t.loadPowerW,
                              static_cast<unsigned>(away.maxLoadW),
                              fmtDuration(heldSec).c_str(),
-                             t.bmsValid ? t.bmsSoc : -1,
+                             battBuf,
                              confirmedOnBatt_ ? "Від батареї" : "Від мережі");
-                    broadcast(cfg, String(buf), false, KB_AWAY_QUICK);
+                    broadcast(cfg, String(buf), false, buildAwayQuickKeyboard(cfg, away, false).c_str());
                 }
             }
         }
@@ -2075,6 +2268,8 @@ void TelegramBot::checkAlerts(const AppSettings &cfg)
     {
         awayHighSinceMs_ = 0;
         lastAwayAlertMs_ = 0;
+        awayFastSinceMs_ = 0;
+        lastAwayFastAlertMs_ = 0;
     }
 }
 
@@ -2085,24 +2280,42 @@ String TelegramBot::buildAwayMenuMessage() const
     if (st.autoEnabled)
     {
         if (st.overrideMode == AwayOverride::ForceOn)
-            srcStr = "авто (ручн. УВІМК до повернення)";
+            srcStr = "авто (ручн. УВІМК до зміни статусу)";
         else if (st.overrideMode == AwayOverride::ForceOff)
-            srcStr = "авто (VPN override — ВИМК до повернення)";
+            srcStr = "авто (ручн. ВИМК до зміни статусу)";
         else
-            srcStr = st.presenceKnown ? (st.presenceHome ? "авто (телефон вдома)" : "авто (телефон поза Wi-Fi)")
+            srcStr = st.presenceKnown ? (st.presenceHome ? "авто (вдома)" : "авто (поза домом)")
                                       : "авто (очікування сигналу роутера)";
     }
 
-    char buf[340];
-    snprintf(buf, sizeof(buf),
-             "%s Режим «Пішов з дому»: %s\n"
-             "📡 Джерело: %s\n"
-             "⚡ Поріг тривоги: >%u Вт довше %u хв",
-             st.effectiveAway ? "🚪" : "🏠",
-             st.effectiveAway ? "УВІМКНЕНО" : "ВИМКНЕНО",
-             srcStr,
-             static_cast<unsigned>(st.maxLoadW),
-             static_cast<unsigned>(st.delayMin));
+    char buf[400];
+    if (st.fastLoadW > 0 && st.fastLoadW > st.maxLoadW)
+    {
+        snprintf(buf, sizeof(buf),
+                 "%s Режим «Поза домом»: %s\n"
+                 "📡 Керування: %s\n"
+                 "⚡ Основний поріг: >%u Вт довше %u хв\n"
+                 "🚨 Екстрений поріг: >%u Вт довше %u хв",
+                 st.effectiveAway ? "🚪" : "🏠",
+                 st.effectiveAway ? "УВІМКНЕНО" : "ВИМКНЕНО",
+                 srcStr,
+                 static_cast<unsigned>(st.maxLoadW),
+                 static_cast<unsigned>(st.delayMin),
+                 static_cast<unsigned>(st.fastLoadW),
+                 static_cast<unsigned>(st.fastDelayMin));
+    }
+    else
+    {
+        snprintf(buf, sizeof(buf),
+                 "%s Режим «Поза домом»: %s\n"
+                 "📡 Керування: %s\n"
+                 "⚡ Поріг тривоги: >%u Вт довше %u хв",
+                 st.effectiveAway ? "🚪" : "🏠",
+                 st.effectiveAway ? "УВІМКНЕНО" : "ВИМКНЕНО",
+                 srcStr,
+                 static_cast<unsigned>(st.maxLoadW),
+                 static_cast<unsigned>(st.delayMin));
+    }
     return String(buf);
 }
 
@@ -2155,14 +2368,14 @@ String TelegramBot::buildStatusMessage(const AppSettings &cfg) const
     const AwayRuntimeState away = settings_.getAwayState();
     if (away.effectiveAway)
     {
-        snprintf(buf, sizeof(buf), "🚪 Away: УВІМК%s (>%u Вт / %u хв)",
+        snprintf(buf, sizeof(buf), "🚪 Поза домом: УВІМК%s (>%u Вт / %u хв)",
                  away.autoEnabled ? (away.overrideMode == AwayOverride::ForceOn ? " [ручн.]" : " [авто]") : "",
                  away.maxLoadW, away.delayMin);
     }
     else
     {
-        snprintf(buf, sizeof(buf), "🏠 Away: вимкнено%s",
-                 away.autoEnabled ? (away.overrideMode == AwayOverride::ForceOff ? " [VPN override]" : " [авто]") : "");
+        snprintf(buf, sizeof(buf), "🏠 Вдома%s",
+                 away.autoEnabled ? (away.overrideMode == AwayOverride::ForceOff ? " [ручн.]" : " [авто]") : "");
     }
     out += buf;
     return out;
@@ -2214,15 +2427,15 @@ String TelegramBot::buildHelpMessage(const AppSettings &cfg, TgRole role) const
                  "🤖 MUST Inverter Bot (%s %s)\n\n"
                  "/status — стан інвертора (з кнопками)\n"
                  "/today — підсумок енергії та вартості\n"
-                 "/away — меню керування режимом Away\n"
-                 "/invite — лінк-запрошення User / Admin\n"
+                 "/away — режим «Поза домом»\n"
+                 "/invite — посилання-запрошення\n"
                  "/users — список доступу та видалення\n"
-                 "/leave — відписатися (окрім Owner)\n\n"
+                 "/leave — відписатися (окрім Власника)\n\n"
                  "Налаштування:\n"
                  "• Поріг АКБ: %u%% / %u%%\n"
                  "• Тихі години: %02u:00–%02u:00\n"
-                 "• Away: %s (>%u Вт, %u хв)",
-                 roleIcon(role), roleToStr(role),
+                 "• Поза домом: %s (>%u Вт, %u хв)",
+                 roleIcon(role), roleToUk(role),
                  cfg.tgLowSoc1, cfg.tgLowSoc2,
                  cfg.tgQuietStart, cfg.tgQuietEnd,
                  away.effectiveAway ? "УВІМК" : "вимк",
@@ -2238,7 +2451,7 @@ String TelegramBot::buildHelpMessage(const AppSettings &cfg, TgRole role) const
                  "Сповіщення:\n"
                  "• Поріг АКБ: %u%% / %u%%\n"
                  "• Тихі години: %02u:00–%02u:00",
-                 roleIcon(role), roleToStr(role),
+                 roleIcon(role), roleToUk(role),
                  cfg.tgLowSoc1, cfg.tgLowSoc2,
                  cfg.tgQuietStart, cfg.tgQuietEnd);
     }

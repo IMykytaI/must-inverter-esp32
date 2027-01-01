@@ -68,6 +68,7 @@ private:
     static constexpr uint32_t OVERLOAD_COOLDOWN_MS = 900000;
     static constexpr uint32_t RS485_OFFLINE_MS = 120000;
     static constexpr uint32_t AWAY_COOLDOWN_MS = 1800000;
+    static constexpr uint32_t AWAY_FAST_COOLDOWN_MS = 600000;
 
     struct __attribute__((packed)) TgUserEntry
     {
@@ -142,6 +143,8 @@ private:
 
     uint32_t awayHighSinceMs_ = 0;
     uint32_t lastAwayAlertMs_ = 0;
+    uint32_t awayFastSinceMs_ = 0;
+    uint32_t lastAwayFastAlertMs_ = 0;
 
     static void taskEntry(void *param);
     void taskLoop();
@@ -184,6 +187,9 @@ private:
     static const char *roleToStr(TgRole role);
     static const char *roleIcon(TgRole role);
     String buildStatusKeyboard(TgRole role) const;
+    String buildAwayKeyboard(const AppSettings &cfg, const AwayRuntimeState &st) const;
+    String buildAwayQuickKeyboard(const AppSettings &cfg, const AwayRuntimeState &st, bool isEmergency) const;
+    static const char *roleToUk(TgRole role);
     static size_t parseChatIds(const char *csv, int64_t *out, size_t maxCount);
     static void generateHexToken(char *out, size_t byteLen);
     static bool isValidHexToken(const char *s, size_t expectedLen);

@@ -175,6 +175,15 @@ void MonitorWebServer::handleSettingsGet()
     doc["away_auto"] = cfg.awayAuto;
     doc["away_max_load_w"] = cfg.awayMaxLoadW;
     doc["away_delay_min"] = cfg.awayDelayMin;
+    doc["away_fast_load_w"] = cfg.awayFastLoadW;
+    doc["away_fast_delay_min"] = cfg.awayFastDelayMin;
+    JsonArray prArr = doc["away_presets"].to<JsonArray>();
+    for (size_t i = 0; i < AppSettings::AWAY_PRESET_COUNT; ++i)
+    {
+        JsonObject p = prArr.add<JsonObject>();
+        p["w"] = cfg.awayPresets[i].loadW;
+        p["m"] = cfg.awayPresets[i].delayMin;
+    }
 
     String out;
     serializeJson(doc, out);
@@ -312,6 +321,23 @@ void MonitorWebServer::handleSettingsPost()
     if (doc["away_delay_min"].is<int>())
         next.awayDelayMin = static_cast<uint8_t>(doc["away_delay_min"].as<int>());
 
+    if (doc["away_fast_load_w"].is<int>())
+        next.awayFastLoadW = static_cast<uint16_t>(doc["away_fast_load_w"].as<int>());
+    if (doc["away_fast_delay_min"].is<int>())
+        next.awayFastDelayMin = static_cast<uint8_t>(doc["away_fast_delay_min"].as<int>());
+    if (doc["away_presets"].is<JsonArray>())
+    {
+        JsonArray arr = doc["away_presets"].as<JsonArray>();
+        for (size_t i = 0; i < AppSettings::AWAY_PRESET_COUNT; ++i)
+        {
+            if (i < arr.size() && arr[i].is<JsonObject>())
+            {
+                next.awayPresets[i].loadW = static_cast<uint16_t>(arr[i]["w"] | 0);
+                next.awayPresets[i].delayMin = static_cast<uint8_t>(arr[i]["m"] | 10);
+            }
+        }
+    }
+
     if (!settings_.save(next))
     {
         server_.send(500, "application/json", "{\"ok\":false,\"error\":\"NVS write failed\"}");
@@ -344,6 +370,8 @@ void MonitorWebServer::handleAwayGet()
     doc["override"] = static_cast<uint8_t>(st.overrideMode);
     doc["away_max_load_w"] = st.maxLoadW;
     doc["away_delay_min"] = st.delayMin;
+    doc["away_fast_load_w"] = st.fastLoadW;
+    doc["away_fast_delay_min"] = st.fastDelayMin;
     String out;
     serializeJson(doc, out);
     server_.send(200, "application/json", out);
@@ -364,6 +392,7 @@ void MonitorWebServer::handleAwayPost()
     const AwayRuntimeState cur = settings_.getAwayState();
     bool targetState = cur.effectiveAway;
     uint16_t targetW = 0;
+    uint8_t targetM = 0;
 
     if (server_.hasArg("toggle"))
     {
@@ -389,10 +418,12 @@ void MonitorWebServer::handleAwayPost()
                 targetState = doc["enabled"].as<bool>();
             if (doc["max_load_w"].is<int>())
                 targetW = static_cast<uint16_t>(doc["max_load_w"].as<int>());
+            if (doc["delay_min"].is<int>())
+                targetM = static_cast<uint8_t>(doc["delay_min"].as<int>());
         }
     }
 
-    settings_.setAway(targetState, targetW);
+    settings_.setAway(targetState, targetW, targetM);
     handleAwayGet();
 }
 

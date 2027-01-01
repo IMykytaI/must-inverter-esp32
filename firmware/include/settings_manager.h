@@ -10,6 +10,12 @@ enum class AwayOverride : uint8_t
     ForceOff = 2
 };
 
+struct __attribute__((packed)) AwayPreset
+{
+    uint16_t loadW; // 0 = disabled (hidden in Telegram bot)
+    uint8_t delayMin;
+};
+
 struct AwayRuntimeState
 {
     bool autoEnabled = false;
@@ -20,6 +26,8 @@ struct AwayRuntimeState
     bool effectiveAway = false;
     uint16_t maxLoadW = 450;
     uint8_t delayMin = 10;
+    uint16_t fastLoadW = 1500;
+    uint8_t fastDelayMin = 1;
 };
 
 struct AppSettings
@@ -50,10 +58,19 @@ struct AppSettings
     uint8_t tgQuietStart = 23;
     uint8_t tgQuietEnd = 7;
 
+    static constexpr size_t AWAY_PRESET_COUNT = 4;
+
     bool awayEnabled = false;
-    bool awayAuto = false;       // Smart Away via router presence (/api/presence)
-    uint16_t awayMaxLoadW = 450; // alert if load stays above this while away
-    uint8_t awayDelayMin = 10;   // continuous duration before alerting
+    bool awayAuto = false;         // Smart Away via router presence (/api/presence)
+    uint16_t awayMaxLoadW = 450;   // normal threshold while away (W)
+    uint8_t awayDelayMin = 10;     // normal continuous duration (min)
+    uint16_t awayFastLoadW = 1500; // emergency parallel threshold (W); 0 = disabled
+    uint8_t awayFastDelayMin = 1;  // emergency continuous duration (min)
+    AwayPreset awayPresets[AWAY_PRESET_COUNT] = {
+        {300, 10},
+        {450, 10},
+        {700, 5},
+        {1000, 3}};
 };
 
 class SettingsManager
@@ -64,7 +81,7 @@ public:
     void begin();
     AppSettings get() const;
     bool save(const AppSettings &next);
-    bool setAway(bool enabled, uint16_t newMaxLoadW = 0);
+    bool setAway(bool enabled, uint16_t newMaxLoadW = 0, uint8_t newDelayMin = 0);
     void clearAwayOverride();
     AwayRuntimeState updatePresence(bool isHome);
     AwayRuntimeState getAwayState() const;
@@ -76,7 +93,7 @@ private:
     mutable SemaphoreHandle_t mutex_;
     AppSettings data_;
 
-    // RAM-only presence & manual VPN override (0 NVS writes)
+    // RAM-only presence & manual override (0 NVS writes)
     bool presenceKnown_ = false;
     bool presenceHome_ = true;
     uint32_t lastPresenceMs_ = 0;

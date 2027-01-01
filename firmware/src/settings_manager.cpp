@@ -102,6 +102,22 @@ void SettingsManager::sanitize(AppSettings &cfg)
         cfg.awayMaxLoadW = 450;
     if (cfg.awayDelayMin < 1 || cfg.awayDelayMin > 120)
         cfg.awayDelayMin = 10;
+    if (cfg.awayFastLoadW != 0 && (cfg.awayFastLoadW < 100 || cfg.awayFastLoadW > 10000))
+        cfg.awayFastLoadW = 1500;
+    if (cfg.awayFastDelayMin < 1 || cfg.awayFastDelayMin > 60)
+        cfg.awayFastDelayMin = 1;
+    for (size_t i = 0; i < AppSettings::AWAY_PRESET_COUNT; ++i)
+    {
+        if (cfg.awayPresets[i].loadW != 0 &&
+            (cfg.awayPresets[i].loadW < 50 || cfg.awayPresets[i].loadW > 10000))
+        {
+            cfg.awayPresets[i].loadW = 0;
+        }
+        if (cfg.awayPresets[i].delayMin < 1 || cfg.awayPresets[i].delayMin > 120)
+        {
+            cfg.awayPresets[i].delayMin = 10;
+        }
+    }
 }
 
 void SettingsManager::begin()
@@ -142,7 +158,13 @@ void SettingsManager::begin()
         loaded.awayAuto = prefs.getBool("away_au", loaded.awayAuto);
         loaded.awayMaxLoadW = prefs.getUShort("away_w", loaded.awayMaxLoadW);
         loaded.awayDelayMin = prefs.getUChar("away_m", loaded.awayDelayMin);
-
+        loaded.awayFastLoadW = prefs.getUShort("away_fw", loaded.awayFastLoadW);
+        loaded.awayFastDelayMin = prefs.getUChar("away_fm", loaded.awayFastDelayMin);
+        if (prefs.isKey("away_pr") &&
+            prefs.getBytesLength("away_pr") == sizeof(loaded.awayPresets))
+        {
+            prefs.getBytes("away_pr", loaded.awayPresets, sizeof(loaded.awayPresets));
+        }
         prefs.end();
     }
 
@@ -195,12 +217,15 @@ bool SettingsManager::save(const AppSettings &next)
     const bool diffAwayAu = clean.awayAuto != prev.awayAuto;
     const bool diffAwayW = clean.awayMaxLoadW != prev.awayMaxLoadW;
     const bool diffAwayM = clean.awayDelayMin != prev.awayDelayMin;
+    const bool diffAwayFw = clean.awayFastLoadW != prev.awayFastLoadW;
+    const bool diffAwayFm = clean.awayFastDelayMin != prev.awayFastDelayMin;
+    const bool diffAwayPr = memcmp(clean.awayPresets, prev.awayPresets, sizeof(clean.awayPresets)) != 0;
 
     const bool anyChange = diffWifiSsid || diffWifiPass || diffAdmPass || diffHost || diffNtp ||
                            diffSlave || diffBaud || diffBattWh || diffResSoc ||
                            diffTarDay || diffTarNgt || diffTgEn || diffTgTok ||
                            diffTgCid || diffTgS1 || diffTgS2 || diffTgQs || diffTgQe ||
-                           diffAwayEn || diffAwayAu || diffAwayW || diffAwayM;
+                           diffAwayEn || diffAwayAu || diffAwayW || diffAwayM || diffAwayFw || diffAwayFm || diffAwayPr;
 
     if (!anyChange)
     {
@@ -257,6 +282,12 @@ bool SettingsManager::save(const AppSettings &next)
         prefs.putUShort("away_w", clean.awayMaxLoadW);
     if (diffAwayM)
         prefs.putUChar("away_m", clean.awayDelayMin);
+    if (diffAwayFw)
+        prefs.putUShort("away_fw", clean.awayFastLoadW);
+    if (diffAwayFm)
+        prefs.putUChar("away_fm", clean.awayFastDelayMin);
+    if (diffAwayPr)
+        prefs.putBytes("away_pr", clean.awayPresets, sizeof(clean.awayPresets));
 
     prefs.end();
 
@@ -282,6 +313,8 @@ AwayRuntimeState SettingsManager::buildAwayStateLocked() const
     st.overrideMode = awayOverride_;
     st.maxLoadW = data_.awayMaxLoadW;
     st.delayMin = data_.awayDelayMin;
+    st.fastLoadW = data_.awayFastLoadW;
+    st.fastDelayMin = data_.awayFastDelayMin;
 
     if (!data_.awayAuto)
     {
@@ -302,21 +335,24 @@ AwayRuntimeState SettingsManager::buildAwayStateLocked() const
     return st;
 }
 
-bool SettingsManager::setAway(bool enabled, uint16_t newMaxLoadW)
+bool SettingsManager::setAway(bool enabled, uint16_t newMaxLoadW, uint8_t newDelayMin)
 {
+    const bool validW = (newMaxLoadW >= 50 && newMaxLoadW <= 10000);
+    const bool validM = (newDelayMin >= 1 && newDelayMin <= 120);
     bool autoMode = false;
-    bool needThresholdSave = false;
+    bool needParamSave = false;
 
     if (xSemaphoreTake(mutex_, pdMS_TO_TICKS(200)) == pdTRUE)
     {
         autoMode = data_.awayAuto;
         if (autoMode)
         {
-            // Keep manual VPN override in RAM so it auto-resets on returning home (0 flash writes)
+            // Keep manual override in RAM so it auto-resets on state change (0 flash writes)
             awayOverride_ = enabled ? AwayOverride::ForceOn : AwayOverride::ForceOff;
-            if (newMaxLoadW >= 50 && newMaxLoadW <= 10000 && newMaxLoadW != data_.awayMaxLoadW)
+            if ((validW && newMaxLoadW != data_.awayMaxLoadW) ||
+                (validM && newDelayMin != data_.awayDelayMin))
             {
-                needThresholdSave = true;
+                needParamSave = true;
             }
         }
         xSemaphoreGive(mutex_);
@@ -324,10 +360,13 @@ bool SettingsManager::setAway(bool enabled, uint16_t newMaxLoadW)
 
     if (autoMode)
     {
-        if (needThresholdSave)
+        if (needParamSave)
         {
             AppSettings next = get();
-            next.awayMaxLoadW = newMaxLoadW;
+            if (validW)
+                next.awayMaxLoadW = newMaxLoadW;
+            if (validM)
+                next.awayDelayMin = newDelayMin;
             return save(next);
         }
         return true;
@@ -335,10 +374,10 @@ bool SettingsManager::setAway(bool enabled, uint16_t newMaxLoadW)
 
     AppSettings next = get();
     next.awayEnabled = enabled;
-    if (newMaxLoadW >= 50 && newMaxLoadW <= 10000)
-    {
+    if (validW)
         next.awayMaxLoadW = newMaxLoadW;
-    }
+    if (validM)
+        next.awayDelayMin = newDelayMin;
     return save(next);
 }
 
