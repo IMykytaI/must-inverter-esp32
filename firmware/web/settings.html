@@ -28,10 +28,20 @@
   label { display:flex; flex-direction:column; gap:5px; font-size:.84rem; color:#cbd5e1; }
   .hint { font-size:.74rem; color:var(--muted); }
   input[type=text], input[type=password], input[type=number], select {
-    background:#0f172a; border:1px solid var(--border); border-radius:9px; padding:9px 11px; color:var(--text); font-size:.9rem; outline:none;
+    background:#0f172a; border:1px solid var(--border); border-radius:9px; padding:9px 11px; color:var(--text); font-size:.9rem; outline:none; width:100%;
   }
   input:focus, select:focus { border-color:var(--acc); }
+  .pw-wrap { position:relative; display:flex; align-items:center; }
+  .pw-wrap input { padding-right:38px; }
+  .pw-eye {
+    position:absolute; right:6px; top:50%; transform:translateY(-50%);
+    width:28px; height:28px; border:none; border-radius:7px; background:transparent;
+    color:var(--muted); cursor:pointer; display:flex; align-items:center; justify-content:center; padding:0;
+  }
+  .pw-eye:hover { color:var(--text); background:rgba(148,163,184,.12); }
+  .pw-eye svg { width:17px; height:17px; stroke:currentColor; fill:none; stroke-width:2; stroke-linecap:round; stroke-linejoin:round; }
   .chk { flex-direction:row; align-items:center; gap:8px; cursor:pointer; padding-top:4px; }
+  .chk input[type=checkbox] { width:auto; }
   .actions { display:flex; gap:10px; flex-wrap:wrap; align-items:center; margin-top:12px; }
   .btn { padding:9px 16px; border:none; border-radius:10px; font-weight:700; font-size:.88rem; cursor:pointer; text-decoration:none; display:inline-flex; align-items:center; justify-content:center; gap:6px; }
   .btn-sm { padding:6px 11px; border-radius:8px; font-size:.8rem; }
@@ -40,6 +50,28 @@
   .btn-danger { background:rgba(239,68,68,.18); color:#fca5a5; border:1px solid rgba(239,68,68,.4); }
   .btn:hover { filter:brightness(1.08); }
   .btn:disabled { opacity:.5; cursor:not-allowed; }
+  .sub-det {
+    margin-top:12px; border-radius:11px; background:#0f172a; border:1px solid #263449; overflow:hidden;
+  }
+  .sub-det > summary {
+    list-style:none; cursor:pointer; padding:10px 13px; font-size:.82rem; font-weight:700; color:#cbd5e1;
+    display:flex; justify-content:space-between; align-items:center; gap:8px; user-select:none;
+  }
+  .sub-det > summary::-webkit-details-marker { display:none; }
+  .sub-det > summary::after { content:"▾"; font-size:.9rem; color:var(--muted); transition:transform .15s; }
+  .sub-det[open] > summary::after { transform:rotate(180deg); }
+  .sub-det[open] > summary { border-bottom:1px solid #263449; }
+  .sub-det-body { padding:12px 13px 14px; display:flex; flex-direction:column; gap:14px; }
+  .sub-title { font-size:.76rem; font-weight:700; text-transform:uppercase; letter-spacing:.05em; color:var(--muted); margin-bottom:6px; }
+  .presets-grid { display:grid; grid-template-columns:repeat(2, minmax(0, 1fr)); gap:8px 12px; }
+  @media (max-width: 560px) { .presets-grid { grid-template-columns:1fr; } }
+  .preset-item {
+    display:grid; grid-template-columns:22px 1fr 1fr; gap:6px; align-items:center;
+    padding:7px 9px; border-radius:9px; background:#162033; border:1px solid #263449;
+  }
+  .preset-num { font-size:.76rem; font-weight:700; color:var(--muted); text-align:center; }
+  .preset-item input { padding:6px 8px; font-size:.84rem; }
+  .auto-box { padding:10px 12px; border-radius:9px; background:#162033; border:1px solid #263449; }
   .tg-access {
     margin:14px 0; padding:12px 14px; border-radius:12px;
     background:#0f172a; border:1px solid #263449;
@@ -92,13 +124,13 @@
     <div class="nav">
       <a href="/" class="pill">← Головна</a>
       <a href="/stats" class="pill">📊 Статистика</a>
-      <a href="/dev" class="pill">Dev</a>
-      <a href="/update" class="pill">OTA</a>
+      <a href="/dev" class="pill">Діагностика</a>
+      <a href="/update" class="pill">Оновлення</a>
     </div>
   </header>
 
   <div id="defPassWarn" class="banner">
-    ⚠️ Зараз встановлено стандартний пароль адмінки (<code>admin</code>). Зміни його в секції «Безпека» нижче.
+    ⚠️ Зараз встановлено стандартний пароль (<code>admin</code>). Зміни його в секції «Безпека» нижче.
   </div>
 
   <form id="cfgForm">
@@ -107,9 +139,9 @@
       <div class="row">
         <label>Ємність батареї (Вт·год)
           <input id="batt_wh" type="number" min="100" max="60000" step="10">
-          <span class="hint">Напр. 51.2V × 100Ah = 5120</span>
+          <span class="hint">Напр. 51.2 В × 100 А·год = 5120</span>
         </label>
-        <label>Нижній резерв SOC (%)
+        <label>Нижній резерв заряду (%)
           <input id="reserve_soc" type="number" min="0" max="50" step="1">
         </label>
       </div>
@@ -124,15 +156,17 @@
     </section>
 
     <section class="panel">
-      <h2>🤖 Telegram-бот та Away-режим</h2>
+      <h2>🤖 Telegram-бот і режим «Поза домом»</h2>
       <div class="row">
         <label class="chk"><input id="tg_enabled" type="checkbox"> Сповіщення Telegram</label>
-        <label class="chk"><input id="away_auto" type="checkbox"> 📱 Авто-Away (OpenWrt)</label>
-        <label class="chk"><input id="away_enabled" type="checkbox"> 🚪 Ручний Away</label>
+        <label class="chk"><input id="away_enabled" type="checkbox"> 🚪 Режим «Поза домом»</label>
       </div>
       <div class="row">
         <label>Bot Token (@BotFather)
-          <input id="tg_token" type="password" maxlength="64" placeholder="Порожнє = без змін">
+          <div class="pw-wrap">
+            <input id="tg_token" type="password" maxlength="64" placeholder="Порожнє = без змін">
+            <button type="button" class="pw-eye" onclick="togglePw(this)" aria-label="Показати або приховати"></button>
+          </div>
           <span id="tgTokHint" class="hint"></span>
         </label>
       </div>
@@ -150,18 +184,18 @@
         </div>
 
         <div id="tgNoTokNote" class="tg-note">
-          Спочатку вкажи Bot Token від @BotFather і натисни «Зберегти налаштування» внизу — після цього можна створити лінк-запрошення.
+          Спочатку вкажи Bot Token від @BotFather і натисни «Зберегти налаштування» внизу — після цього можна створити посилання-запрошення.
         </div>
         <div id="tgBootstrapNote" class="tg-note">
-          👑 Користувачів ще немає — перше посилання автоматично надасть роль <b>Owner</b> (головного адміна). Натисни кнопку нижче, відкрий лінк і тисни <b>Start</b> у Telegram.
+          👑 Користувачів ще немає — перше посилання автоматично надасть роль <b>Власника</b>. Натисни кнопку нижче, відкрий посилання і тисни <b>Start</b> у Telegram.
         </div>
         <div id="tgDisabledNote" class="tg-note">
           ⚠️ Перемикач «Сповіщення Telegram» зараз вимкнено. Увімкни його й натисни «Зберегти налаштування», щоб бот приймав переходи за посиланням.
         </div>
 
         <div class="actions" style="margin-top:8px;">
-          <button id="btnInvUser" type="button" class="btn btn-sec btn-sm" onclick="createTgInvite('user')">👤 Лінк для User</button>
-          <button id="btnInvAdmin" type="button" class="btn btn-primary btn-sm" onclick="createTgInvite('admin')">🔑 Лінк для Admin</button>
+          <button id="btnInvUser" type="button" class="btn btn-sec btn-sm" onclick="createTgInvite('user')">👤 Посилання для користувача</button>
+          <button id="btnInvAdmin" type="button" class="btn btn-primary btn-sm" onclick="createTgInvite('admin')">🔑 Посилання для адміна</button>
         </div>
         <span class="hint" style="display:block;margin-top:6px;">
           Посилання одноразові (діють 15 хв) і працюють у приватному чаті з ботом — Chat ID вводити не потрібно.
@@ -199,14 +233,74 @@
           <input id="tg_quiet_end" type="number" min="0" max="23">
         </label>
       </div>
+
       <div id="awayParams" class="row" style="margin-top:12px;">
-        <label>Away: поріг навантаження (Вт)
-          <input id="away_max_load_w" type="number" min="50" max="10000" step="10">
+        <label>Поза домом: поріг навантаження (Вт)
+          <input id="away_max_load_w" type="number" min="50" max="10000" step="1">
         </label>
-        <label>Away: затримка (хв)
+        <label>Поза домом: затримка (хв)
           <input id="away_delay_min" type="number" min="1" max="120" step="1">
         </label>
       </div>
+
+      <details class="sub-det" id="awayAdv">
+        <summary>
+          <span>⚙️ Розширені налаштування «Поза домом»</span>
+          <span id="awayAdvBadge" class="tg-count" style="display:none;"></span>
+        </summary>
+        <div class="sub-det-body">
+          <div>
+            <div class="sub-title">🚨 Екстрене сповіщення (паралельне)</div>
+            <div class="row">
+              <label>Екстрений поріг (Вт)
+                <input id="away_fast_load_w" type="number" min="0" max="10000" step="1" placeholder="0 = вимкнено">
+                <span class="hint">0 = вимкнено. Працює, якщо вище за основний поріг</span>
+              </label>
+              <label>Екстрена затримка (хв)
+                <input id="away_fast_delay_min" type="number" min="1" max="60" step="1">
+                <span class="hint">Напр. 1500 Вт / 1 хв — для праски чи обігрівача</span>
+              </label>
+            </div>
+          </div>
+
+          <div>
+            <div class="sub-title">⚡ Пресети кнопок у Telegram-боті (Вт / хв)</div>
+            <div class="presets-grid">
+              <div class="preset-item">
+                <span class="preset-num">#1</span>
+                <input id="pr_w_0" type="number" min="0" max="10000" step="1" placeholder="Вт (0=прихов.)">
+                <input id="pr_m_0" type="number" min="1" max="120" step="1" placeholder="хв">
+              </div>
+              <div class="preset-item">
+                <span class="preset-num">#2</span>
+                <input id="pr_w_1" type="number" min="0" max="10000" step="1" placeholder="Вт (0=прихов.)">
+                <input id="pr_m_1" type="number" min="1" max="120" step="1" placeholder="хв">
+              </div>
+              <div class="preset-item">
+                <span class="preset-num">#3</span>
+                <input id="pr_w_2" type="number" min="0" max="10000" step="1" placeholder="Вт (0=прихов.)">
+                <input id="pr_m_2" type="number" min="1" max="120" step="1" placeholder="хв">
+              </div>
+              <div class="preset-item">
+                <span class="preset-num">#4</span>
+                <input id="pr_w_3" type="number" min="0" max="10000" step="1" placeholder="Вт (0=прихов.)">
+                <input id="pr_m_3" type="number" min="1" max="120" step="1" placeholder="хв">
+              </div>
+            </div>
+            <span class="hint" style="display:block;margin-top:6px;">Вкажи 0 у полі «Вт», щоб приховати зайву кнопку в боті.</span>
+          </div>
+
+          <div class="auto-box">
+            <label class="chk" style="padding-top:0;">
+              <input id="away_auto" type="checkbox"> 📱 Авто-перемикання за роутером (OpenWrt / API)
+            </label>
+            <span class="hint" style="display:block;margin-top:5px;">
+              Потрібен зовнішній скрипт на роутері, який надсилає статус на <code>/api/presence</code>. Якщо у вас звичайний роутер — залиште вимкненим.
+            </span>
+          </div>
+        </div>
+      </details>
+
       <div class="actions">
         <button type="button" class="btn btn-sec" onclick="sendTgTest()">📨 Тест у Telegram</button>
       </div>
@@ -219,17 +313,20 @@
           <label>Wi-Fi SSID
             <input id="wifi_ssid" type="text" maxlength="32" placeholder="Назва мережі">
           </label>
-          <label>Wi-Fi Пароль
-            <input id="wifi_pass" type="password" maxlength="64" placeholder="Порожнє = без змін">
+          <label>Пароль Wi-Fi
+            <div class="pw-wrap">
+              <input id="wifi_pass" type="password" maxlength="64" placeholder="Порожнє = без змін">
+              <button type="button" class="pw-eye" onclick="togglePw(this)" aria-label="Показати або приховати"></button>
+            </div>
             <span id="wifiPassHint" class="hint"></span>
           </label>
         </div>
         <div class="row">
-          <label>Hostname (mDNS .local)
+          <label>Мережеве імʼя (Hostname / .local)
             <input id="hostname" type="text" maxlength="32" placeholder="Порожнє = must-XXXX">
             <span id="hostHint" class="hint"></span>
           </label>
-          <label>NTP-сервер (час)
+          <label>Сервер часу (NTP)
             <input id="ntp_server" type="text" maxlength="64" placeholder="pool.ntp.org">
           </label>
         </div>
@@ -259,13 +356,22 @@
       <div class="det-body">
         <div class="row">
           <label>Поточний пароль
-            <input id="current_admin_pass" type="password" maxlength="32" placeholder="Потрібен для зміни">
+            <div class="pw-wrap">
+              <input id="current_admin_pass" type="password" maxlength="32" placeholder="Потрібен для зміни">
+              <button type="button" class="pw-eye" onclick="togglePw(this)" aria-label="Показати або приховати"></button>
+            </div>
           </label>
           <label>Новий пароль (мін. 4 символи)
-            <input id="admin_pass" type="password" maxlength="32" placeholder="Порожнє = без змін">
+            <div class="pw-wrap">
+              <input id="admin_pass" type="password" maxlength="32" placeholder="Порожнє = без змін">
+              <button type="button" class="pw-eye" onclick="togglePw(this)" aria-label="Показати або приховати"></button>
+            </div>
           </label>
           <label>Повторити пароль
-            <input id="confirm_admin_pass" type="password" maxlength="32" placeholder="Підтвердження">
+            <div class="pw-wrap">
+              <input id="confirm_admin_pass" type="password" maxlength="32" placeholder="Підтвердження">
+              <button type="button" class="pw-eye" onclick="togglePw(this)" aria-label="Показати або приховати"></button>
+            </div>
           </label>
         </div>
       </div>
@@ -277,8 +383,8 @@
         <div class="actions" style="margin-top:0;">
           <button type="button" class="btn btn-sec" onclick="sysAction('/api/system/reboot', 'Перезавантажити ESP32?')">🔄 Перезавантажити</button>
           <button type="button" class="btn btn-sec" onclick="sysAction('/api/system/reset-stats', 'Очистити всю статистику кВт·год?')">🗑️ Очистити статистику</button>
-          <button type="button" class="btn btn-sec" onclick="sysAction('/api/system/reset-password', 'Скинути пароль адмінки/OTA на стандартний (admin)?')">🔑 Скинути пароль</button>
-          <button type="button" class="btn btn-danger" onclick="sysAction('/api/system/factory-reset', 'Скинути всі налаштування (Wi-Fi, паролі, тариф, Telegram-користувачів) до заводських?')">⚠️ Скинути все</button>
+          <button type="button" class="btn btn-sec" onclick="sysAction('/api/system/reset-password', 'Скинути пароль налаштувань і оновлень на стандартний (admin)?')">🔑 Скинути пароль</button>
+          <button type="button" class="btn btn-danger" onclick="sysAction('/api/system/factory-reset', 'Скинути всі налаштування (Wi-Fi, паролі, тариф, користувачів Telegram) до заводських?')">⚠️ Скинути все</button>
         </div>
         <p class="hint" style="margin-top:10px;">Апаратне скидання: затисни кнопку BOOT на платі на 5 секунд.</p>
       </div>
@@ -294,6 +400,19 @@
 
 <script>
 const $ = id => document.getElementById(id);
+
+const EYE_OPEN_SVG = '<svg viewBox="0 0 24 24"><path d="M1 12s4-7 11-7 11 7 11 7-4 7-11 7S1 12 1 12z"/><circle cx="12" cy="12" r="3"/></svg>';
+const EYE_OFF_SVG  = '<svg viewBox="0 0 24 24"><path d="M17.94 17.94A10.94 10.94 0 0 1 12 19c-7 0-11-7-11-7a21.8 21.8 0 0 1 5.06-5.94"/><path d="M9.9 4.24A10.94 10.94 0 0 1 12 5c7 0 11 7 11 7a21.8 21.8 0 0 1-3.17 4.49"/><path d="M14.12 14.12a3 3 0 1 1-4.24-4.24"/><line x1="1" y1="1" x2="23" y2="23"/></svg>';
+
+document.querySelectorAll('.pw-eye').forEach(b => { b.innerHTML = EYE_OPEN_SVG; });
+
+function togglePw(btn) {
+  const inp = btn.previousElementSibling;
+  if (!inp) return;
+  const show = inp.type === 'password';
+  inp.type = show ? 'text' : 'password';
+  btn.innerHTML = show ? EYE_OFF_SVG : EYE_OPEN_SVG;
+}
 
 let savedTgTokenSet = false;
 let savedTgEnabled = false;
@@ -312,21 +431,30 @@ function setStatus(msg, cls = '') {
   $('status').className = 'status ' + cls;
 }
 
-function syncAwayVisibility() {
-  const on = $('away_auto').checked || $('away_enabled').checked;
-  $('awayParams').style.display = on ? 'grid' : 'none';
+function syncAwayBadge() {
+  const badge = $('awayAdvBadge');
+  const parts = [];
+  const fastW = numInt('away_fast_load_w', 0);
+  if (fastW > 0) parts.push('Екстр. ' + fastW + ' Вт');
+  if ($('away_auto').checked) parts.push('Авто');
+  if (parts.length > 0) {
+    badge.textContent = parts.join(' · ');
+    badge.style.display = 'inline-block';
+  } else {
+    badge.style.display = 'none';
+  }
 }
 
-$('away_auto').addEventListener('change', syncAwayVisibility);
-$('away_enabled').addEventListener('change', syncAwayVisibility);
+$('away_auto').addEventListener('change', syncAwayBadge);
+$('away_fast_load_w').addEventListener('input', syncAwayBadge);
 
 function updateTgTokHint(tokenSet, botUsername) {
   if (!tokenSet) {
     $('tgTokHint').textContent = 'Токен не задано';
   } else if (botUsername) {
-    $('tgTokHint').textContent = 'Токен збережено у NVS (@' + botUsername + ')';
+    $('tgTokHint').textContent = 'Токен збережено (@' + botUsername + ')';
   } else {
-    $('tgTokHint').textContent = 'Токен збережено у NVS';
+    $('tgTokHint').textContent = 'Токен збережено';
   }
 }
 
@@ -341,10 +469,10 @@ function syncTgAccessControls(bootstrapNeeded) {
 
   if (bootstrapNeeded) {
     $('btnInvUser').style.display = 'none';
-    $('btnInvAdmin').textContent = '👑 Лінк для першого Admin (Owner)';
+    $('btnInvAdmin').textContent = '👑 Посилання для власника';
   } else {
     $('btnInvUser').style.display = 'inline-flex';
-    $('btnInvAdmin').textContent = '🔑 Лінк для Admin';
+    $('btnInvAdmin').textContent = '🔑 Посилання для адміна';
   }
 }
 
@@ -384,6 +512,12 @@ function roleIcon(role) {
   if (role === 'Owner') return '👑';
   if (role === 'Admin') return '🔑';
   return '👤';
+}
+
+function roleLabelUk(role) {
+  if (role === 'Owner') return 'Власник';
+  if (role === 'Admin') return 'Адмін';
+  return 'Користувач';
 }
 
 function renderTgUsers(data) {
@@ -429,7 +563,7 @@ function renderTgUsers(data) {
     const badge = document.createElement('span');
     const roleLow = (u.role || 'User').toLowerCase();
     badge.className = 'tg-badge ' + (roleLow === 'owner' || roleLow === 'admin' ? roleLow : 'user');
-    badge.textContent = u.role || 'User';
+    badge.textContent = roleLabelUk(u.role);
 
     const idSpan = document.createElement('span');
     idSpan.className = 'tg-user-id';
@@ -491,7 +625,7 @@ async function createTgInvite(role) {
     }
 
     const isAdmin = d.role === 'admin';
-    const label = d.bootstrap ? 'Перше підключення (Owner)' : (isAdmin ? 'Запрошення для Admin' : 'Запрошення для User');
+    const label = d.bootstrap ? 'Перше підключення (Власник)' : (isAdmin ? 'Запрошення для адміна' : 'Запрошення для користувача');
     $('tgInvMeta').textContent = (d.bootstrap ? '👑 ' : (isAdmin ? '🔑 ' : '👤 ')) + label;
 
     const warns = [];
@@ -500,6 +634,7 @@ async function createTgInvite(role) {
       $('tgInvUrl').value = d.url;
       openLink.href = d.url;
       openLink.style.display = 'inline-flex';
+      $('btnCopyInv').textContent = '📋 Копіювати';
       if (d.bot_username) {
         savedBotUsername = d.bot_username;
         updateTgTokHint(savedTgTokenSet, savedBotUsername);
@@ -507,7 +642,8 @@ async function createTgInvite(role) {
     } else {
       $('tgInvUrl').value = '/start ' + (d.token || '');
       openLink.style.display = 'none';
-      warns.push('@username бота ще не отримано через getMe. Зачекай 3–5 секунд (перевір інтернет і токен) та згенеруй лінк ще раз — або надішли команду вище вручну.');
+      $('btnCopyInv').textContent = '📋 Копіювати команду';
+      warns.push('Імʼя бота ще не отримано від Telegram. Це команда для приватного чату з ботом (не для браузера) — або зачекай кілька секунд і створи посилання ще раз.');
     }
 
     if (!d.tg_enabled) {
@@ -557,7 +693,7 @@ async function copyInviteUrl() {
     try { copied = document.execCommand('copy'); } catch (_) {}
   }
   if (copied) {
-    setStatus('Посилання скопійовано!', 'ok');
+    setStatus('Скопійовано!', 'ok');
     const b = $('btnCopyInv');
     const old = b.textContent;
     b.textContent = '✓ Скопійовано';
@@ -570,8 +706,8 @@ async function copyInviteUrl() {
 async function deleteTgUser(u) {
   const label = u.label || u.chat_id;
   const msg = u.role === 'Owner'
-    ? 'Видалити Owner «' + label + '»? Якщо є інші Admin, роль Owner перейде першому з них.'
-    : 'Видалити доступ для «' + label + '» (' + u.role + ')?';
+    ? 'Видалити власника «' + label + '»? Якщо є інші адміни, роль власника перейде першому з них.'
+    : 'Видалити доступ для «' + label + '» (' + roleLabelUk(u.role) + ')?';
   if (!confirm(msg)) return;
 
   try {
@@ -593,7 +729,7 @@ async function deleteTgUser(u) {
 }
 
 async function resetAllTgUsers() {
-  if (!confirm('Видалити всіх користувачів Telegram-бота? Після цього знадобиться новий лінк для підключення.')) return;
+  if (!confirm('Видалити всіх користувачів Telegram-бота? Після цього знадобиться нове посилання для підключення.')) return;
   try {
     const r = await fetch('/api/telegram/users/delete', {
       method: 'POST',
@@ -620,10 +756,10 @@ async function loadSettings() {
     $('defPassWarn').style.display = d.is_default_pass ? 'block' : 'none';
     if (d.is_default_pass) $('secDetails').open = true;
     $('wifi_ssid').value           = d.wifi_ssid || '';
-    $('wifiPassHint').textContent  = d.wifi_pass_set ? 'Пароль збережено у NVS' : 'Пароль не задано';
+    $('wifiPassHint').textContent  = d.wifi_pass_set ? 'Пароль збережено' : 'Пароль не задано';
     $('ntp_server').value          = d.ntp_server || 'pool.ntp.org';
     $('hostname').value            = d.hostname || '';
-    $('hostHint').textContent      = d.hostname ? ('Адреса в мережі: http://' + d.hostname + '.local') : 'Залиш порожнім для авто-імені must-XXXX';
+    $('hostHint').textContent      = d.hostname ? ('Адреса в мережі: http://' + d.hostname + '.local') : 'Порожнє = авто-імʼя must-XXXX';
     if (d.hostname) document.title = 'Налаштування — ' + d.hostname;
     $('batt_wh').value             = d.batt_wh;
     $('reserve_soc').value         = d.reserve_soc;
@@ -645,7 +781,17 @@ async function loadSettings() {
     $('away_auto').checked         = !!d.away_auto;
     $('away_max_load_w').value     = d.away_max_load_w;
     $('away_delay_min').value      = d.away_delay_min;
-    syncAwayVisibility();
+    $('away_fast_load_w').value    = d.away_fast_load_w ?? 1500;
+    $('away_fast_delay_min').value = d.away_fast_delay_min ?? 1;
+
+    const presets = Array.isArray(d.away_presets) ? d.away_presets : [];
+    for (let i = 0; i < 4; i++) {
+      const p = presets[i] || { w: 0, m: 10 };
+      $('pr_w_' + i).value = p.w ?? 0;
+      $('pr_m_' + i).value = p.m ?? 10;
+    }
+
+    syncAwayBadge();
     await loadTgUsers();
   } catch (_) {
     setStatus('Не вдалося завантажити налаштування', 'err');
@@ -679,30 +825,41 @@ $('cfgForm').addEventListener('submit', async e => {
   $('saveBtn').disabled = true;
   setStatus('Збереження...');
 
+  const presetsPayload = [];
+  for (let i = 0; i < 4; i++) {
+    presetsPayload.push({
+      w: numInt('pr_w_' + i, 0),
+      m: numInt('pr_m_' + i, 10)
+    });
+  }
+
   const payload = {
-    wifi_ssid:          $('wifi_ssid').value.trim(),
-    wifi_pass:          $('wifi_pass').value,
-    current_admin_pass: curPass,
-    admin_pass:         newPass,
-    confirm_admin_pass: confPass,
-    ntp_server:         $('ntp_server').value.trim(),
-    hostname:           $('hostname').value.trim(),
-    batt_wh:            numInt('batt_wh', 5120),
-    reserve_soc:        numInt('reserve_soc', 10),
-    tariff_day:         parseFloat($('tariff_day').value) || 0,
-    tariff_night:       parseFloat($('tariff_night').value) || 0,
-    slave_id:           numInt('slave_id', 4),
-    baud_rate:          numInt('baud_rate', 19200),
-    tg_enabled:         $('tg_enabled').checked,
-    tg_token:           tgTokInput,
-    tg_low_soc1:        numInt('tg_low_soc1', 20),
-    tg_low_soc2:        numInt('tg_low_soc2', 10),
-    tg_quiet_start:     numInt('tg_quiet_start', 23),
-    tg_quiet_end:       numInt('tg_quiet_end', 7),
-    away_enabled:       $('away_enabled').checked,
-    away_auto:          $('away_auto').checked,
-    away_max_load_w:    numInt('away_max_load_w', 450),
-    away_delay_min:     numInt('away_delay_min', 10)
+    wifi_ssid:           $('wifi_ssid').value.trim(),
+    wifi_pass:           $('wifi_pass').value,
+    current_admin_pass:  curPass,
+    admin_pass:          newPass,
+    confirm_admin_pass:  confPass,
+    ntp_server:          $('ntp_server').value.trim(),
+    hostname:            $('hostname').value.trim(),
+    batt_wh:             numInt('batt_wh', 5120),
+    reserve_soc:         numInt('reserve_soc', 10),
+    tariff_day:          parseFloat($('tariff_day').value) || 0,
+    tariff_night:        parseFloat($('tariff_night').value) || 0,
+    slave_id:            numInt('slave_id', 4),
+    baud_rate:           numInt('baud_rate', 19200),
+    tg_enabled:          $('tg_enabled').checked,
+    tg_token:            tgTokInput,
+    tg_low_soc1:         numInt('tg_low_soc1', 20),
+    tg_low_soc2:         numInt('tg_low_soc2', 10),
+    tg_quiet_start:      numInt('tg_quiet_start', 23),
+    tg_quiet_end:        numInt('tg_quiet_end', 7),
+    away_enabled:        $('away_enabled').checked,
+    away_auto:           $('away_auto').checked,
+    away_max_load_w:     numInt('away_max_load_w', 450),
+    away_delay_min:      numInt('away_delay_min', 10),
+    away_fast_load_w:    numInt('away_fast_load_w', 0),
+    away_fast_delay_min: numInt('away_fast_delay_min', 1),
+    away_presets:        presetsPayload
   };
 
   try {

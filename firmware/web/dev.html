@@ -3,20 +3,23 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>MUST Dev Diagnostics</title>
+<title>Діагностика MUST</title>
 <link rel="stylesheet" href="/common.css">
 <style>
   body { max-width:980px; }
-  .panel { border-radius:12px; padding:14px; margin-bottom:14px; }
+  .panel { border-radius:12px; padding:14px 16px; margin-bottom:14px; }
   .panel > h2 { margin-bottom:10px; }
-  .kv-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(220px,1fr)); gap:8px 16px; font-size:.85rem; }
-  .kv { display:flex; justify-content:space-between; gap:10px; padding:5px 0; border-bottom:1px solid #263449; font-size:.85rem; }
-  .kv span:first-child { color:var(--muted); }
-  .mono { font-family:ui-monospace,Consolas,monospace; color:#e2e8f0; word-break:break-all; }
+  .kv-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(300px,1fr)); gap:8px 20px; font-size:.85rem; }
+  .kv { display:flex; justify-content:space-between; align-items:baseline; gap:12px; padding:5px 0; border-bottom:1px solid #263449; font-size:.85rem; }
+  .kv span:first-child { color:var(--muted); min-width:0; }
+  .mono { font-family:ui-monospace,Consolas,monospace; color:#e2e8f0; font-variant-numeric:tabular-nums; }
+  .kv .mono { white-space:nowrap; text-align:right; flex-shrink:0; }
+  .kv .mono.wrap-hex { white-space:normal; word-break:break-all; flex-shrink:1; }
   .controls { display:flex; gap:10px; align-items:center; flex-wrap:wrap; margin-bottom:10px; }
   button.ctrl-btn { background:#334155; color:var(--text); border:none; padding:7px 13px; border-radius:8px; cursor:pointer; font-size:.82rem; font-weight:600; }
   button.ctrl-btn:hover { background:#475569; }
   label.chk { font-size:.82rem; color:var(--muted); display:flex; align-items:center; gap:6px; cursor:pointer; }
+  .raw-wrap { overflow-x:auto; }
   table { font-size:.8rem; }
   td, th { padding:5px 8px; }
   tr:hover { background:rgba(56,189,248,.06); }
@@ -24,51 +27,51 @@
 </head>
 <body>
   <header>
-    <h1>🛠️ MUST Dev &amp; Modbus Console</h1>
+    <h1>🛠️ Діагностика та Modbus</h1>
     <div class="nav">
       <span id="connBadge" class="pill">---</span>
       <a href="/" class="pill">← Головна</a>
       <a href="/stats" class="pill">📊 Статистика</a>
       <a href="/settings" class="pill">⚙ Налаштування</a>
-      <a href="/update" class="pill">OTA</a>
+      <a href="/update" class="pill">Оновлення</a>
     </div>
   </header>
 
   <section class="panel">
-    <h2>Detailed Telemetry</h2>
+    <h2>Детальна телеметрія</h2>
     <div class="kv-grid">
-      <div class="kv"><span>WorkState (raw)</span><span id="vState" class="mono">--</span></div>
-      <div class="kv"><span>Bus Voltage</span><span id="vBus" class="mono">--</span></div>
-      <div class="kv"><span>Battery (Inv) V / W / I</span><span id="vBatt" class="mono">--</span></div>
+      <div class="kv"><span>Стан інвертора (raw)</span><span id="vState" class="mono">--</span></div>
+      <div class="kv"><span>Напруга шини DC (Bus)</span><span id="vBus" class="mono">--</span></div>
+      <div class="kv"><span>АКБ (інвертор) В / Вт / А</span><span id="vBatt" class="mono">--</span></div>
       <div class="kv"><span>BMS SOC / SOH (113/114)</span><span id="vBms" class="mono">--</span></div>
-      <div class="kv"><span>Inverter Out V / I / W</span><span id="vInv" class="mono">--</span></div>
-      <div class="kv"><span>Grid V / I</span><span id="vGridVI" class="mono">--</span></div>
-      <div class="kv"><span>Grid P / S</span><span id="vGridPS" class="mono">--</span></div>
-      <div class="kv"><span>Load P / S / Q</span><span id="vLoadPSQ" class="mono">--</span></div>
-      <div class="kv"><span>Inv Temps (AC / Tr / DC)</span><span id="vTemps" class="mono">--</span></div>
-      <div class="kv"><span>Charger Temps (15209/10)</span><span id="vChgTemp" class="mono">--</span></div>
-      <div class="kv"><span>Errors (25261..63)</span><span id="vErrs" class="mono">--</span></div>
-      <div class="kv"><span>Warnings (25265..66)</span><span id="vWarns" class="mono">--</span></div>
+      <div class="kv"><span>Вихід інвертора В / А / Вт</span><span id="vInv" class="mono">--</span></div>
+      <div class="kv"><span>Мережа В / А</span><span id="vGridVI" class="mono">--</span></div>
+      <div class="kv"><span>Мережа P / S</span><span id="vGridPS" class="mono">--</span></div>
+      <div class="kv"><span>Навантаження P / S / Q</span><span id="vLoadPSQ" class="mono">--</span></div>
+      <div class="kv"><span>Темп. інвертора (AC / Тр / DC)</span><span id="vTemps" class="mono">--</span></div>
+      <div class="kv"><span>Темп. зарядника (15209/10)</span><span id="vChgTemp" class="mono">--</span></div>
+      <div class="kv"><span>Помилки (25261..63)</span><span id="vErrs" class="mono">--</span></div>
+      <div class="kv"><span>Попередження (25265..66)</span><span id="vWarns" class="mono">--</span></div>
     </div>
   </section>
 
   <section class="panel">
-    <h2>Modbus &amp; System Diagnostics</h2>
-    <div class="kv"><span>Last status</span><span id="dErr" class="mono">--</span></div>
-    <div class="kv"><span>Packets (OK / Err)</span><span id="dCnt" class="mono">--</span></div>
-    <div class="kv"><span>Last RX hex</span><span id="dHex" class="mono">--</span></div>
+    <h2>Діагностика Modbus та системи</h2>
+    <div class="kv"><span>Останній статус</span><span id="dErr" class="mono">--</span></div>
+    <div class="kv"><span>Пакети (OK / Помилки)</span><span id="dCnt" class="mono">--</span></div>
+    <div class="kv"><span>Останній RX (hex)</span><span id="dHex" class="mono wrap-hex">--</span></div>
     <div class="kv"><span>NTP / RSSI / Uptime / Heap</span><span id="dSys" class="mono">--</span></div>
-    <div class="kv"><span>Telegram (Sent / Err)</span><span id="dTg" class="mono">--</span></div>
-    <div class="kv"><span>Presence (OpenWrt)</span><span id="dPres" class="mono">--</span></div>
+    <div class="kv"><span>Telegram (Надіслано / Помилки)</span><span id="dTg" class="mono">--</span></div>
+    <div class="kv"><span>Присутність (OpenWrt)</span><span id="dPres" class="mono">--</span></div>
   </section>
 
   <section class="panel">
-    <h2>Raw Holding Registers</h2>
+    <h2>Сирі регістри Modbus (Holding Registers)</h2>
     <div class="controls">
-      <button class="ctrl-btn" onclick="loadRaw()">Refresh Raw Registers</button>
-      <label class="chk"><input id="autoRaw" type="checkbox"> Auto-refresh (4s)</label>
+      <button class="ctrl-btn" onclick="loadRaw()">🔄 Оновити регістри</button>
+      <label class="chk"><input id="autoRaw" type="checkbox"> Автооновлення (4 с)</label>
     </div>
-    <div id="rawBox" class="mono" style="color:var(--muted);">Loading...</div>
+    <div id="rawBox" class="raw-wrap mono" style="color:var(--muted);">Завантаження...</div>
   </section>
 
 <script>
@@ -122,40 +125,42 @@ async function fetchTelemetry() {
     const r = await fetch('/api/telemetry', { cache: 'no-store' });
     const d = await r.json();
 
-    $('connBadge').textContent = d.valid ? 'RS485 ONLINE' : 'RS485 OFFLINE';
+    if (d.hostname) document.title = 'Діагностика — ' + d.hostname;
+
+    $('connBadge').textContent = d.valid ? 'RS485 ОНЛАЙН' : 'RS485 ОФЛАЙН';
     $('connBadge').className = 'pill ' + (d.valid ? 'ok' : 'err');
 
     $('vState').textContent = `${d.work_state_str} (${d.work_state})`;
-    $('vBus').textContent = `${d.bus_v.toFixed(1)} V`;
-    $('vBatt').textContent = `${d.battery_v.toFixed(1)} V / ${d.battery_w} W / ${d.battery_i_raw} A`;
-    $('vBms').textContent = d.bms_valid ? `${d.bms_soc}% / ${d.bms_soh >= 0 ? d.bms_soh + '%' : '--'}` : 'no reply';
-    $('vInv').textContent = `${d.inverter_v.toFixed(1)} V / ${d.inverter_i.toFixed(1)} A / ${d.inverter_w} W`;
-    $('vGridVI').textContent = `${d.grid_v.toFixed(1)} V / ${d.grid_i.toFixed(1)} A`;
-    $('vGridPS').textContent = `${d.grid_w} W / ${d.grid_va} VA`;
-    $('vLoadPSQ').textContent = `${d.load_w} W / ${d.load_va} VA / ${d.load_var} var`;
+    $('vBus').textContent = `${d.bus_v.toFixed(1)} В`;
+    $('vBatt').textContent = `${d.battery_v.toFixed(1)} В / ${d.battery_w} Вт / ${d.battery_i_raw} А`;
+    $('vBms').textContent = d.bms_valid ? `${d.bms_soc}% / ${d.bms_soh >= 0 ? d.bms_soh + '%' : '--'}` : 'немає відповіді';
+    $('vInv').textContent = `${d.inverter_v.toFixed(1)} В / ${d.inverter_i.toFixed(1)} А / ${d.inverter_w} Вт`;
+    $('vGridVI').textContent = `${d.grid_v.toFixed(1)} В / ${d.grid_i.toFixed(1)} А`;
+    $('vGridPS').textContent = `${d.grid_w} Вт / ${d.grid_va} ВА`;
+    $('vLoadPSQ').textContent = `${d.load_w} Вт / ${d.load_va} ВА / ${d.load_var} вар`;
     $('vTemps').textContent = `${d.temp_ac}°C / ${d.temp_tr}°C / ${d.temp_dc}°C`;
-    $('vChgTemp').textContent = d.chg_temp_valid ? `${d.chg_rad_temp}°C / ${d.chg_ext_temp}°C` : 'no reply';
-    $('vErrs').textContent = d.fault_valid ? `${hex4(d.err1)} ${hex4(d.err2)} ${hex4(d.err3)}` : 'no reply';
-    $('vWarns').textContent = d.fault_valid ? `${hex4(d.warn1)} ${hex4(d.warn2)}` : 'no reply';
+    $('vChgTemp').textContent = d.chg_temp_valid ? `${d.chg_rad_temp}°C / ${d.chg_ext_temp}°C` : 'немає відповіді';
+    $('vErrs').textContent = d.fault_valid ? `${hex4(d.err1)} ${hex4(d.err2)} ${hex4(d.err3)}` : 'немає відповіді';
+    $('vWarns').textContent = d.fault_valid ? `${hex4(d.warn1)} ${hex4(d.warn2)}` : 'немає відповіді';
 
     const total = d.ok_count + d.err_count;
     const errPct = total ? ((d.err_count / total) * 100).toFixed(1) : '0.0';
     $('dErr').textContent = d.last_error + (d.exc_code ? ` (exc ${d.exc_code})` : '');
-    $('dCnt').textContent = `${d.ok_count} / ${d.err_count} (${errPct}% err)`;
-    $('dHex').textContent = d.last_rx_hex || '(empty)';
-    $('dSys').textContent = `${d.time_synced ? 'NTP OK' : 'No NTP'} / ${d.rssi} dBm / ${d.uptime_s}s / ${Math.round(d.free_heap / 1024)} KB`;
+    $('dCnt').textContent = `${d.ok_count} / ${d.err_count} (${errPct}% пом.)`;
+    $('dHex').textContent = d.last_rx_hex || '(порожньо)';
+    $('dSys').textContent = `${d.time_synced ? 'NTP OK' : 'Немає NTP'} / ${d.rssi} dBm / ${d.uptime_s} с / ${Math.round(d.free_heap / 1024)} КБ`;
     $('dTg').textContent = `${d.tg_sent || 0} / ${d.tg_err || 0}` + (d.tg_last_err ? ` (${d.tg_last_err})` : '');
     if (!d.away_auto) {
-      $('dPres').textContent = 'auto disabled';
+      $('dPres').textContent = 'авто вимкнено';
     } else if (!d.presence_known) {
-      $('dPres').textContent = 'waiting for router...';
+      $('dPres').textContent = 'очікування роутера...';
     } else {
-      const ov = d.away_override === 1 ? ' [FORCE ON]' : (d.away_override === 2 ? ' [VPN OFF]' : '');
-      const age = d.presence_age_s >= 0 ? `${d.presence_age_s}s ago` : '?';
-      $('dPres').textContent = `${d.presence_home ? 'HOME' : 'AWAY'} (${age})${ov}`;
+      const ov = d.away_override === 1 ? ' [ручн. УВІМК]' : (d.away_override === 2 ? ' [ручн. ВИМК]' : '');
+      const age = d.presence_age_s >= 0 ? `${d.presence_age_s} с тому` : '?';
+      $('dPres').textContent = `${d.presence_home ? 'ВДОМА' : 'ПОЗА ДОМОМ'} (${age})${ov}`;
     }
   } catch (_) {
-    $('connBadge').textContent = 'WEB ERR';
+    $('connBadge').textContent = 'ПОМИЛКА ЗВʼЯЗКУ';
     $('connBadge').className = 'pill err';
   }
 }
@@ -164,7 +169,7 @@ async function loadRaw() {
   try {
     const r = await fetch('/api/raw', { cache: 'no-store' });
     const d = await r.json();
-    let html = '<table><tr><th>Addr</th><th>Name</th><th>Uint16</th><th>Int16</th><th>Hex</th></tr>';
+    let html = '<table><tr><th>Адреса</th><th>Назва</th><th>Uint16</th><th>Int16</th><th>Hex</th></tr>';
     const addRow = (addr, v) => {
       const s = v > 32767 ? v - 65536 : v;
       const name = REG_NAMES[addr] || '';
@@ -181,7 +186,7 @@ async function loadRaw() {
     html += '</table>';
     $('rawBox').innerHTML = html;
   } catch (_) {
-    $('rawBox').textContent = 'Failed to load raw registers';
+    $('rawBox').textContent = 'Не вдалося завантажити регістри';
   }
 }
 

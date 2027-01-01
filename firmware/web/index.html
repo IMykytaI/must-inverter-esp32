@@ -38,11 +38,11 @@
     </div>
     <div class="nav">
       <span id="modePill" class="pill">Завантаження...</span>
-      <button id="awayPill" type="button" class="pill link" title="Клік — перемкнути режим Away" onclick="toggleAway()">🏠 Вдома</button>
+      <button id="awayPill" type="button" class="pill link" title="Клік — перемкнути режим «Поза домом»" onclick="toggleAway()">🏠 Вдома</button>
       <a href="/stats" class="pill">📊 Статистика</a>
       <a href="/settings" class="pill">⚙ Налаштування</a>
-      <a href="/dev" class="pill">Dev</a>
-      <a href="/update" class="pill">OTA</a>
+      <a href="/dev" class="pill">Діагностика</a>
+      <a href="/update" class="pill">Оновлення</a>
     </div>
   </header>
 
@@ -163,10 +163,10 @@ function renderAwayPill(d) {
   const el = $('awayPill');
   const tag = d.away_auto ? (d.away_override ? ' [ручн.]' : ' [авто]') : '';
   if (d.away_enabled) {
-    el.textContent = '🚪 Away' + tag;
+    el.textContent = '🚪 Поза домом' + tag;
     el.className = 'pill link warn';
   } else {
-    el.textContent = '🏠 Вдома' + (d.away_auto && d.away_override === 2 ? ' [VPN]' : '');
+    el.textContent = '🏠 Вдома' + (d.away_auto && d.away_override === 2 ? ' [ручн.]' : '');
     el.className = 'pill link';
   }
 }
@@ -200,7 +200,7 @@ function updateAlert(d) {
   if (d.warn1) parts.push('Warn1: 0x' + d.warn1.toString(16).toUpperCase());
   if (d.warn2) parts.push('Warn2: 0x' + d.warn2.toString(16).toUpperCase());
   box.className = 'alert ' + (hasErr ? 'err' : 'warn');
-  box.textContent = (hasErr ? '⚠️ Аварія інвертора: ' : '⚡ Попередження: ') + parts.join(' • ') + ' (деталі в /dev)';
+  box.textContent = (hasErr ? '⚠️ Аварія інвертора: ' : '⚡ Попередження: ') + parts.join(' • ') + ' (деталі в «Діагностиці»)';
   box.style.display = 'block';
 }
 
@@ -208,6 +208,8 @@ async function refreshTelemetry() {
   try {
     const r = await fetch('/api/telemetry', { cache: 'no-store' });
     const d = await r.json();
+
+    if (d.hostname) document.title = 'Інвертор — ' + d.hostname;
 
     $('dot').className = 'dot ' + (d.valid ? 'ok' : 'err');
     if (d.valid) {
@@ -324,7 +326,7 @@ function drawChart() {
     ctx.textAlign = 'right';
     ctx.fillText((100 - i * 25) + '%', pad.l - 6, y + 4);
     ctx.textAlign = 'left';
-    ctx.fillText(Math.round(scaleW * (1 - i / 4)) + 'W', w - pad.r + 6, y + 4);
+    ctx.fillText(Math.round(scaleW * (1 - i / 4)) +' Вт', w - pad.r + 6, y + 4);
   }
 
   if (lastPoints.length < 2) {

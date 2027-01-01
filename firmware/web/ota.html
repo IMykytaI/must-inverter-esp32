@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>MUST OTA Update</title>
+<title>Оновлення прошивки — MUST</title>
 <link rel="stylesheet" href="/common.css">
 <style>
   body { min-height:100vh; display:flex; align-items:center; justify-content:center; padding:16px; max-width:none; }
@@ -29,7 +29,7 @@
 </head>
 <body>
   <div class="card">
-    <h1>Оновлення прошивки (OTA)</h1>
+    <h1>⬆️ Оновлення прошивки</h1>
     <div class="sub">Перетягни <code>firmware.bin</code>, перевір файл і натисни кнопку</div>
 
     <div id="drop" class="drop">
@@ -43,7 +43,7 @@
       <span id="fileSize" style="color:var(--muted);"></span>
     </div>
 
-    <button id="flashBtn" class="btn" disabled>Flash Firmware</button>
+    <button id="flashBtn" class="btn" disabled>Оновити прошивку</button>
 
     <div id="barWrap" class="bar-wrap"><div id="bar" class="bar"></div></div>
     <div id="status" class="status"></div>
@@ -52,7 +52,7 @@
       <a href="/">← Головна</a>
       <a href="/stats">Статистика</a>
       <a href="/settings">Налаштування</a>
-      <a href="/dev">Dev →</a>
+      <a href="/dev">Діагностика →</a>
     </div>
   </div>
 
@@ -85,10 +85,10 @@ function selectFile(file) {
   }
   selectedFile = file;
   fileName.textContent = file.name;
-  fileSize.textContent = `${Math.round(file.size / 1024)} KB`;
+  fileSize.textContent = `${Math.round(file.size / 1024)} КБ`;
   fileInfo.style.display = 'flex';
   flashBtn.disabled = false;
-  setStatus('Файл готовий. Натисни "Flash Firmware" для прошивки.');
+  setStatus('Файл готовий. Натисни «Оновити прошивку».');
 }
 
 function waitAndRedirect() {
