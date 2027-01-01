@@ -69,6 +69,10 @@ void MonitorWebServer::begin(bool apMode)
 
     server_.on("/api/telemetry", HTTP_GET, [this]()
                { handleTelemetry(); });
+
+    server_.on("/api/schedule", HTTP_GET, [this]()
+               { server_.send(200, "application/json", outage_.buildScheduleJson(settings_.get())); });
+
     server_.on("/api/raw", HTTP_GET, [this]()
                { handleRaw(); });
     server_.on("/api/history", HTTP_GET, [this]()

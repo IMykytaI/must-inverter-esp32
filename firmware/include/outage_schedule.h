@@ -26,6 +26,9 @@ public:
     void pollIfDue(const AppSettings &cfg);
     void forceRefresh();
 
+    String buildScheduleText(const AppSettings &cfg) const;
+    String buildScheduleJson(const AppSettings &cfg) const;
+
     OutageSummary getSummary(const AppSettings &cfg) const;
 
 private:
@@ -43,6 +46,8 @@ private:
     uint32_t baseEpoch_ = 0;
     uint32_t lastFetchEpoch_ = 0;
     bool hasData_ = false;
+    bool hasTomorrow_ = false;
+    static String formatDayIntervals(const uint8_t *slots48);
     uint8_t offSlots_[TOTAL_SLOTS] = {}; // 1 = scheduled off, 0 = on
     char lastError_[48] = "";
 

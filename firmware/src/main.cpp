@@ -48,6 +48,7 @@ static bool initWiFi(const AppSettings &cfg)
     {
         WiFi.setAutoReconnect(true);
         WiFi.mode(WIFI_STA);
+        WiFi.setSleep(false);
         WiFi.setTxPower(WIFI_POWER_15dBm);
         WiFi.config(INADDR_NONE, INADDR_NONE, INADDR_NONE, INADDR_NONE);
         WiFi.setHostname(cfg.hostname);

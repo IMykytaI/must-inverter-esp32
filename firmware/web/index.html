@@ -29,6 +29,17 @@
   .lg-dot { display:inline-block; width:9px; height:9px; border-radius:50%; margin-right:5px; }
   canvas { width:100%; height:190px; display:block; }
   footer { margin-top:6px; display:flex; justify-content:space-between; flex-wrap:wrap; gap:8px; font-size:.8rem; color:var(--muted); padding:0 4px; }
+
+  #schedBox { cursor:pointer; user-select:none; }
+  .sched-det { display:none; margin:-6px 0 14px; padding:12px 14px; border-radius:12px; background:var(--card); border:1px solid var(--border); font-size:.82rem; }
+  .sched-bar { display:grid; grid-template-columns:repeat(48, 1fr); gap:1px; height:14px; margin:8px 0 4px; border-radius:4px; overflow:hidden; background:#0f172a; }
+  .sched-bar span { display:block; height:100%; }
+  .sched-bar .on { background:rgba(34,197,94,.55); }
+  .sched-bar .off { background:rgba(239,68,68,.7); }
+  .sched-bar .now { outline:2px solid #fff; z-index:1; }
+  .sched-hours { display:flex; justify-content:space-between; font-size:.7rem; color:var(--muted); margin-bottom:8px; }
+  .sched-row { color:var(--muted); margin-top:4px; }
+  .sched-row strong { color:var(--text); }
 </style>
 </head>
 <body>
@@ -48,7 +59,8 @@
   </header>
 
   <div id="alertBox" class="alert"></div>
-  <div id="schedBox" class="alert"></div>
+  <div id="schedBox" class="alert" onclick="toggleScheduleDetails()" title="Клік — показати графік на день"></div>
+  <div id="schedDet" class="sched-det"></div>
 
   <main class="grid">
     <section class="card">
@@ -189,6 +201,41 @@ async function toggleAway() {
 
 function fmtHm(ep) {
   return ep ? new Date(ep * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '';
+}
+
+let schedOpen = false;
+
+async function toggleScheduleDetails() {
+  const det = $('schedDet');
+  schedOpen = !schedOpen;
+  if (!schedOpen) {
+    det.style.display = 'none';
+    return;
+  }
+  det.style.display = 'block';
+  det.innerHTML = '<span style="color:var(--muted);">Завантаження графіка...</span>';
+  try {
+    const r = await fetch('/api/schedule', { cache: 'no-store' });
+    const s = await r.json();
+    if (!s.valid || !s.today) {
+      det.innerHTML = '<span style="color:var(--muted);">Дані графіка ще не завантажені.</span>';
+      return;
+    }
+    const nowSlot = Math.floor((Date.now() / 1000 - s.base_epoch) / 1800);
+    let bar = '';
+    for (let i = 0; i < 48; i++) {
+      const cls = (s.today[i] === '1' ? 'off' : 'on') + (i === nowSlot ? ' now' : '');
+      bar += `<span class="${cls}" title="${String(Math.floor(i/2)).padStart(2,'0')}:${i%2?'30':'00'}"></span>`;
+    }
+    det.innerHTML = `
+      <div class="sched-row"><strong>Сьогодні (черга ${s.queue}):</strong> ${s.today_text}</div>
+      <div class="sched-bar">${bar}</div>
+      <div class="sched-hours"><span>00:00</span><span>06:00</span><span>12:00</span><span>18:00</span><span>24:00</span></div>
+      <div class="sched-row"><strong>Завтра:</strong> ${s.tomorrow_text || 'ще не опубліковано'}</div>
+    `;
+  } catch (_) {
+    det.innerHTML = '<span style="color:var(--err);">Помилка завантаження графіка.</span>';
+  }
 }
 
 function updateSchedule(d) {
@@ -475,8 +522,8 @@ async function refreshStats() {
 
 window.addEventListener('resize', drawChart);
 refreshTelemetry();
-refreshHistory();
-refreshStats();
+setTimeout(refreshHistory, 200);
+setTimeout(refreshStats, 450);
 setInterval(refreshTelemetry, 2000);
 setInterval(refreshHistory, 30000);
 setInterval(refreshStats, 15000);

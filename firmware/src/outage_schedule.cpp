@@ -58,6 +58,7 @@ void OutageSchedule::pollIfDue(const AppSettings &cfg)
 
 bool OutageSchedule::fetchFromGithub(const char *region, const char *queue)
 {
+
     WiFiClientSecure client;
     client.setInsecure();
     client.setTimeout(12);
@@ -73,6 +74,7 @@ bool OutageSchedule::fetchFromGithub(const char *region, const char *queue)
 
     char errBuf[48] = "";
     bool ok = false;
+    bool parsedTomorrow = false;
     uint32_t parsedBase = 0;
     uint8_t parsedSlots[TOTAL_SLOTS] = {};
 
@@ -127,6 +129,9 @@ bool OutageSchedule::fetchFromGithub(const char *region, const char *queue)
                             continue;
                         anyDayParsed = true;
 
+                        if (dayIdx == 1)
+                            parsedTomorrow = true;
+
                         for (int h = 1; h <= 24; ++h)
                         {
                             char hKey[4];
@@ -170,6 +175,7 @@ bool OutageSchedule::fetchFromGithub(const char *region, const char *queue)
             baseEpoch_ = parsedBase;
             memcpy(offSlots_, parsedSlots, sizeof(offSlots_));
             hasData_ = true;
+            hasTomorrow_ = parsedTomorrow;
             lastFetchEpoch_ = static_cast<uint32_t>(time(nullptr));
             lastError_[0] = '\0';
         }
@@ -255,4 +261,118 @@ OutageSummary OutageSchedule::getSummary(const AppSettings &cfg) const
         xSemaphoreGive(mutex_);
     }
     return s;
+}
+
+String OutageSchedule::formatDayIntervals(const uint8_t *slots48)
+{
+    String out;
+    bool inOff = false;
+    size_t start = 0;
+    char buf[16];
+
+    for (size_t i = 0; i <= 48; ++i)
+    {
+        const bool off = (i < 48) ? (slots48[i] != 0) : false;
+        if (off && !inOff)
+        {
+            inOff = true;
+            start = i;
+        }
+        else if (!off && inOff)
+        {
+            inOff = false;
+            const unsigned sh = static_cast<unsigned>(start / 2);
+            const unsigned sm = static_cast<unsigned>((start % 2) * 30);
+            const unsigned eh = static_cast<unsigned>(i / 2);
+            const unsigned em = static_cast<unsigned>((i % 2) * 30);
+            if (out.length() > 0)
+                out += ", ";
+            snprintf(buf, sizeof(buf), "%02u:%02u–%02u:%02u", sh, sm, eh, em);
+            out += buf;
+        }
+    }
+    return out.length() > 0 ? out : String("без відключень");
+}
+
+String OutageSchedule::buildScheduleText(const AppSettings &cfg) const
+{
+    if (cfg.outageRegion[0] == '\0')
+        return "📅 Графік відключень вимкнено в налаштуваннях (/settings).";
+
+    String out;
+    if (xSemaphoreTake(mutex_, pdMS_TO_TICKS(150)) == pdTRUE)
+    {
+        const bool match = hasData_ &&
+                           strcmp(fetchedRegion_, cfg.outageRegion) == 0 &&
+                           strcmp(fetchedQueue_, cfg.outageQueue) == 0;
+        if (!match)
+        {
+            out = "📅 Дані графіка ще не завантажено";
+            if (lastError_[0] != '\0')
+            {
+                out += " (";
+                out += lastError_;
+                out += ")";
+            }
+            out += ".";
+        }
+        else
+        {
+            out = "📅 Графік відключень (черга ";
+            out += cfg.outageQueue;
+            out += ")\n\nСьогодні: ";
+            out += formatDayIntervals(&offSlots_[0]);
+            out += "\nЗавтра: ";
+            out += hasTomorrow_ ? formatDayIntervals(&offSlots_[48]) : String("ще не опубліковано");
+        }
+        xSemaphoreGive(mutex_);
+    }
+    return out;
+}
+
+String OutageSchedule::buildScheduleJson(const AppSettings &cfg) const
+{
+    JsonDocument doc;
+    doc["enabled"] = (cfg.outageRegion[0] != '\0');
+    doc["queue"] = cfg.outageQueue;
+    doc["valid"] = false;
+
+    if (cfg.outageRegion[0] != '\0' && xSemaphoreTake(mutex_, pdMS_TO_TICKS(150)) == pdTRUE)
+    {
+        const bool match = hasData_ &&
+                           strcmp(fetchedRegion_, cfg.outageRegion) == 0 &&
+                           strcmp(fetchedQueue_, cfg.outageQueue) == 0;
+        if (match)
+        {
+            char sToday[49];
+            for (size_t i = 0; i < 48; ++i)
+                sToday[i] = offSlots_[i] ? '1' : '0';
+            sToday[48] = '\0';
+
+            doc["valid"] = true;
+            doc["base_epoch"] = baseEpoch_;
+            doc["today"] = sToday;
+            doc["today_text"] = formatDayIntervals(&offSlots_[0]);
+
+            if (hasTomorrow_)
+            {
+                char sTom[49];
+                for (size_t i = 0; i < 48; ++i)
+                    sTom[i] = offSlots_[48 + i] ? '1' : '0';
+                sTom[48] = '\0';
+                doc["tomorrow"] = sTom;
+                doc["tomorrow_text"] = formatDayIntervals(&offSlots_[48]);
+            }
+            else
+            {
+                doc["tomorrow"] = "";
+                doc["tomorrow_text"] = "";
+            }
+        }
+        xSemaphoreGive(mutex_);
+    }
+
+    String out;
+    serializeJson(doc, out);
+    return out;
 }

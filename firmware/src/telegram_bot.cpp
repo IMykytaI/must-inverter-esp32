@@ -181,6 +181,14 @@ String TelegramBot::buildStatusKeyboard(TgRole role) const
         }
     }
 
+    if (settings_.get().outageRegion[0] != '\0')
+    {
+        JsonArray schedRow = rows.add<JsonArray>();
+        JsonObject scBtn = schedRow.add<JsonObject>();
+        scBtn["text"] = "📅 Графік на день";
+        scBtn["callback_data"] = "sc:day";
+    }
+
     if (isAdminRole(role))
     {
         JsonArray row2 = rows.add<JsonArray>();
@@ -1250,10 +1258,11 @@ void TelegramBot::syncChatCommands(const AppSettings &cfg, int64_t chatId, TgRol
              "{\"scope\":{\"type\":\"chat\",\"chat_id\":%lld},"
              "\"commands\":["
              "{\"command\":\"status\",\"description\":\"Стан інвертора та АКБ\"},"
-             "{\"command\":\"today\",\"description\":\"Статистика за сьогодні\"},"
+             "{\"command\":\"schedule\",\"description\":\"Графік відключень на день\"},"
              "{\"command\":\"away\",\"description\":\"Режим «Поза домом»\"},"
              "{\"command\":\"invite\",\"description\":\"Посилання-запрошення\"},"
              "{\"command\":\"users\",\"description\":\"Список доступу\"},"
+             "{\"command\":\"today\",\"description\":\"Статистика за сьогодні\"},"
              "{\"command\":\"leave\",\"description\":\"Відписатися від сповіщень\"},"
              "{\"command\":\"help\",\"description\":\"Довідка\"}"
              "]}",
@@ -1319,6 +1328,7 @@ void TelegramBot::registerCommands(const AppSettings &cfg)
     const char *body =
         "{\"commands\":["
         "{\"command\":\"status\",\"description\":\"Стан інвертора та АКБ\"},"
+        "{\"command\":\"schedule\",\"description\":\"Графік відключень на день\"},"
         "{\"command\":\"today\",\"description\":\"Статистика за сьогодні\"},"
         "{\"command\":\"leave\",\"description\":\"Відписатися від сповіщень\"},"
         "{\"command\":\"help\",\"description\":\"Довідка\"}"
@@ -1613,7 +1623,18 @@ void TelegramBot::handleCallback(const AppSettings &cfg, int64_t chatId, int64_t
         return;
     }
 
-    // Усі наступні дії доступні лише Admin / Owner
+    if (data == "sc:day")
+    {
+        answerCallbackQuery(cfg, cbId, "Оновлено");
+        static constexpr const char *KB_SCHED =
+            "{\"inline_keyboard\":[["
+            "{\"text\":\"🔄 Оновити\",\"callback_data\":\"sc:day\"},"
+            "{\"text\":\"◀️ Назад\",\"callback_data\":\"st:back\"}"
+            "]]}";
+        editMessageText(cfg, chatId, msgId, outage_.buildScheduleText(cfg), KB_SCHED);
+        return;
+    }
+
     if (!isAdminRole(role))
     {
         answerCallbackQuery(cfg, cbId, "⛔ Потрібні права Admin");
@@ -1867,6 +1888,15 @@ void TelegramBot::handleCommand(const AppSettings &cfg, int64_t chatId, bool isP
     {
         sendMessage(cfg, chatId, buildTodayMessage(cfg), false);
     }
+    else if (cmd == "/schedule")
+    {
+        static constexpr const char *KB_SCHED =
+            "{\"inline_keyboard\":[["
+            "{\"text\":\"🔄 Оновити\",\"callback_data\":\"sc:day\"},"
+            "{\"text\":\"◀️ Назад\",\"callback_data\":\"st:back\"}"
+            "]]}";
+        sendMessage(cfg, chatId, outage_.buildScheduleText(cfg), false, KB_SCHED);
+    }
     else if (cmd == "/leave")
     {
         char leftLabel[24] = "";
@@ -2058,13 +2088,6 @@ void TelegramBot::checkAlerts(const AppSettings &cfg)
                 }
             }
 
-            if (out.valid && !out.scheduledOffNow && out.nextEventEpoch > 0)
-            {
-                msg += "\n📅 Наступне відключення: " + fmtClockHm(out.nextEventEpoch);
-                if (out.nextEventEndEpoch > out.nextEventEpoch)
-                    msg += "–" + fmtClockHm(out.nextEventEndEpoch);
-            }
-
             broadcast(cfg, msg, silent);
         }
         else
@@ -2082,6 +2105,14 @@ void TelegramBot::checkAlerts(const AppSettings &cfg)
                 snprintf(buf, sizeof(buf), "\n📉 Витрачено з АКБ: ~%.2f кВт·год", s.lastOutageDisWh / 1000.0f);
                 msg += buf;
             }
+
+            if (out.valid && !out.scheduledOffNow && out.nextEventEpoch > 0)
+            {
+                msg += "\n📅 Наступне відключення: " + fmtClockHm(out.nextEventEpoch);
+                if (out.nextEventEndEpoch > out.nextEventEpoch)
+                    msg += "–" + fmtClockHm(out.nextEventEndEpoch);
+            }
+            
             broadcast(cfg, msg, silent);
         }
     }
