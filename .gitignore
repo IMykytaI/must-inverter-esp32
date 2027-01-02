@@ -8,6 +8,7 @@
 **/secrets.h
 must-test.yaml
 firmware/include/web_assets.h
+firmware/include/i18n_generated.h
 
 # Slicer outputs & local CAD drafts (keep only clean .STL / .STEP in case/)
 *.gcode
