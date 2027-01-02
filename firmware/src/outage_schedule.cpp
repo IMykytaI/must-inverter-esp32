@@ -4,6 +4,7 @@
 #include <HTTPClient.h>
 #include <ArduinoJson.h>
 #include <time.h>
+#include "i18n.h"
 
 namespace
 {
@@ -263,7 +264,7 @@ OutageSummary OutageSchedule::getSummary(const AppSettings &cfg) const
     return s;
 }
 
-String OutageSchedule::formatDayIntervals(const uint8_t *slots48)
+String OutageSchedule::formatDayIntervals(const uint8_t *slots48, uint8_t langId)
 {
     String out;
     bool inOff = false;
@@ -291,13 +292,19 @@ String OutageSchedule::formatDayIntervals(const uint8_t *slots48)
             out += buf;
         }
     }
-    return out.length() > 0 ? out : String("без відключень");
+    return out.length() > 0 ? out : String(I18n::str(langId, I18n::StrId::OUTAGE_NONE));
 }
 
 String OutageSchedule::buildScheduleText(const AppSettings &cfg) const
 {
+    return buildScheduleText(cfg, I18n::resolveLangId(cfg.lang));
+}
+
+String OutageSchedule::buildScheduleText(const AppSettings &cfg, uint8_t langId) const
+{
+    using S = I18n::StrId;
     if (cfg.outageRegion[0] == '\0')
-        return "📅 Графік відключень вимкнено в налаштуваннях (/settings).";
+        return I18n::str(langId, S::OUTAGE_DISABLED);
 
     String out;
     if (xSemaphoreTake(mutex_, pdMS_TO_TICKS(150)) == pdTRUE)
@@ -307,7 +314,7 @@ String OutageSchedule::buildScheduleText(const AppSettings &cfg) const
                            strcmp(fetchedQueue_, cfg.outageQueue) == 0;
         if (!match)
         {
-            out = "📅 Дані графіка ще не завантажено";
+            out = I18n::str(langId, S::OUTAGE_NOT_LOADED);
             if (lastError_[0] != '\0')
             {
                 out += " (";
@@ -318,12 +325,14 @@ String OutageSchedule::buildScheduleText(const AppSettings &cfg) const
         }
         else
         {
-            out = "📅 Графік відключень (черга ";
-            out += cfg.outageQueue;
-            out += ")\n\nСьогодні: ";
-            out += formatDayIntervals(&offSlots_[0]);
-            out += "\nЗавтра: ";
-            out += hasTomorrow_ ? formatDayIntervals(&offSlots_[48]) : String("ще не опубліковано");
+            const String todayStr = formatDayIntervals(&offSlots_[0], langId);
+            const String tomorrowStr = hasTomorrow_
+                                           ? formatDayIntervals(&offSlots_[48], langId)
+                                           : String(I18n::str(langId, S::OUTAGE_TOMORROW_NA));
+            char buf[640];
+            snprintf(buf, sizeof(buf), I18n::str(langId, S::OUTAGE_HDR),
+                     cfg.outageQueue, todayStr.c_str(), tomorrowStr.c_str());
+            out = buf;
         }
         xSemaphoreGive(mutex_);
     }
@@ -332,6 +341,7 @@ String OutageSchedule::buildScheduleText(const AppSettings &cfg) const
 
 String OutageSchedule::buildScheduleJson(const AppSettings &cfg) const
 {
+    const uint8_t langId = I18n::resolveLangId(cfg.lang);
     JsonDocument doc;
     doc["enabled"] = (cfg.outageRegion[0] != '\0');
     doc["queue"] = cfg.outageQueue;
@@ -352,7 +362,7 @@ String OutageSchedule::buildScheduleJson(const AppSettings &cfg) const
             doc["valid"] = true;
             doc["base_epoch"] = baseEpoch_;
             doc["today"] = sToday;
-            doc["today_text"] = formatDayIntervals(&offSlots_[0]);
+            doc["today_text"] = formatDayIntervals(&offSlots_[0], langId);
 
             if (hasTomorrow_)
             {
@@ -361,7 +371,7 @@ String OutageSchedule::buildScheduleJson(const AppSettings &cfg) const
                     sTom[i] = offSlots_[48 + i] ? '1' : '0';
                 sTom[48] = '\0';
                 doc["tomorrow"] = sTom;
-                doc["tomorrow_text"] = formatDayIntervals(&offSlots_[48]);
+                doc["tomorrow_text"] = formatDayIntervals(&offSlots_[48], langId);
             }
             else
             {

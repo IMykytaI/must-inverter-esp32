@@ -13,12 +13,16 @@
 #endif
 #include <time.h>
 #include <stdlib.h>
+#include <ctype.h>
 
 namespace
 {
+    using S = I18n::StrId;
+
     constexpr const char *TG_NVS_NAMESPACE = "must_tg";
     constexpr const char *TG_NVS_USERS_KEY = "users";
-    constexpr uint8_t TG_STORE_VERSION = 1;
+    constexpr uint8_t TG_STORE_VERSION_V1 = 1;
+    constexpr uint8_t TG_STORE_VERSION = 2;
 
     constexpr uint32_t MIN_VALID_EPOCH = 1704067200UL;
     constexpr int HTTP_CONNECT_MS = 5000;
@@ -29,27 +33,12 @@ namespace
     constexpr int16_t OVERHEAT_TR_C = 75;
     constexpr uint8_t SOC_HYSTERESIS = 5;
 
-    constexpr const char *KB_STATUS_USER =
-        "{\"inline_keyboard\":["
-        "[{\"text\":\"🔄 Оновити\",\"callback_data\":\"st:ref\"}]"
-        "]}";
-
-    constexpr const char *KB_STATUS_ADMIN =
-        "{\"inline_keyboard\":["
-        "[{\"text\":\"🔄 Оновити\",\"callback_data\":\"st:ref\"},"
-        "{\"text\":\"🚪 Away\",\"callback_data\":\"aw:menu\"}],"
-        "[{\"text\":\"➕ Запросити\",\"callback_data\":\"inv:menu\"},"
-        "{\"text\":\"👥 Доступ\",\"callback_data\":\"usr:list\"}]"
-        "]}";
-
-    constexpr const char *KB_INVITE_MENU =
-        "{\"inline_keyboard\":["
-        "[{\"text\":\"👤 Для користувача\",\"callback_data\":\"inv:u\"},"
-        "{\"text\":\"🔑 Для адміна\",\"callback_data\":\"inv:a\"}],"
-        "[{\"text\":\"👥 Доступ\",\"callback_data\":\"usr:list\"},"
-        "{\"text\":\"◀️ Назад\",\"callback_data\":\"st:back\"}]"
-        "]}";
-
+    void appendCmd(JsonArray &arr, const char *cmd, const char *desc)
+    {
+        JsonObject o = arr.add<JsonObject>();
+        o["command"] = cmd;
+        o["description"] = desc;
+    }
 }
 
 TelegramBot::TelegramBot(MustInverter &inverter, SettingsManager &settings, OutageSchedule &outage)
@@ -104,6 +93,17 @@ bool TelegramBot::isAdminRole(TgRole role)
     return (role == TgRole::Admin || role == TgRole::Owner);
 }
 
+uint8_t TelegramBot::resolveUserLangId(const char *userLangCode, uint8_t defaultLangId)
+{
+    if (userLangCode && userLangCode[0] != '\0')
+    {
+        const int idx = I18n::findLangIndex(userLangCode);
+        if (idx >= 0)
+            return static_cast<uint8_t>(idx);
+    }
+    return defaultLangId;
+}
+
 const char *TelegramBot::roleToStr(TgRole role)
 {
     switch (role)
@@ -119,18 +119,18 @@ const char *TelegramBot::roleToStr(TgRole role)
     }
 }
 
-const char *TelegramBot::roleToUk(TgRole role)
+const char *TelegramBot::roleToLabel(TgRole role, uint8_t langId)
 {
     switch (role)
     {
     case TgRole::Owner:
-        return "Власник";
+        return I18n::str(langId, S::ROLE_OWNER);
     case TgRole::Admin:
-        return "Адмін";
+        return I18n::str(langId, S::ROLE_ADMIN);
     case TgRole::User:
-        return "Користувач";
+        return I18n::str(langId, S::ROLE_USER);
     default:
-        return "Немає";
+        return I18n::str(langId, S::ROLE_NONE);
     }
 }
 
@@ -149,14 +149,59 @@ const char *TelegramBot::roleIcon(TgRole role)
     }
 }
 
-String TelegramBot::buildStatusKeyboard(TgRole role) const
+String TelegramBot::buildInviteMenuKeyboard(uint8_t langId)
+{
+    JsonDocument kb;
+    JsonArray rows = kb["inline_keyboard"].to<JsonArray>();
+
+    JsonArray r1 = rows.add<JsonArray>();
+    JsonObject uBtn = r1.add<JsonObject>();
+    uBtn["text"] = I18n::str(langId, S::BTN_INV_USER);
+    uBtn["callback_data"] = "inv:u";
+    JsonObject aBtn = r1.add<JsonObject>();
+    aBtn["text"] = I18n::str(langId, S::BTN_INV_ADMIN);
+    aBtn["callback_data"] = "inv:a";
+
+    JsonArray r2 = rows.add<JsonArray>();
+    JsonObject usrBtn = r2.add<JsonObject>();
+    usrBtn["text"] = I18n::str(langId, S::BTN_ACCESS);
+    usrBtn["callback_data"] = "usr:list";
+    JsonObject backBtn = r2.add<JsonObject>();
+    backBtn["text"] = I18n::str(langId, S::BTN_BACK);
+    backBtn["callback_data"] = "st:back";
+
+    String out;
+    serializeJson(kb, out);
+    return out;
+}
+
+String TelegramBot::buildScheduleKeyboard(uint8_t langId)
+{
+    JsonDocument kb;
+    JsonArray rows = kb["inline_keyboard"].to<JsonArray>();
+    JsonArray r1 = rows.add<JsonArray>();
+
+    JsonObject refBtn = r1.add<JsonObject>();
+    refBtn["text"] = I18n::str(langId, S::BTN_REFRESH);
+    refBtn["callback_data"] = "sc:day";
+
+    JsonObject backBtn = r1.add<JsonObject>();
+    backBtn["text"] = I18n::str(langId, S::BTN_BACK);
+    backBtn["callback_data"] = "st:back";
+
+    String out;
+    serializeJson(kb, out);
+    return out;
+}
+
+String TelegramBot::buildStatusKeyboard(const AppSettings &cfg, TgRole role, uint8_t langId) const
 {
     JsonDocument kb;
     JsonArray rows = kb["inline_keyboard"].to<JsonArray>();
 
     JsonArray row1 = rows.add<JsonArray>();
     JsonObject refBtn = row1.add<JsonObject>();
-    refBtn["text"] = "🔄 Оновити";
+    refBtn["text"] = I18n::str(langId, S::BTN_REFRESH);
     refBtn["callback_data"] = "st:ref";
 
     if (WiFi.status() == WL_CONNECTED)
@@ -181,11 +226,11 @@ String TelegramBot::buildStatusKeyboard(TgRole role) const
         }
     }
 
-    if (settings_.get().outageRegion[0] != '\0')
+    if (cfg.outageRegion[0] != '\0')
     {
         JsonArray schedRow = rows.add<JsonArray>();
         JsonObject scBtn = schedRow.add<JsonObject>();
-        scBtn["text"] = "📅 Графік на день";
+        scBtn["text"] = I18n::str(langId, S::BTN_SCHEDULE);
         scBtn["callback_data"] = "sc:day";
     }
 
@@ -193,11 +238,11 @@ String TelegramBot::buildStatusKeyboard(TgRole role) const
     {
         JsonArray row2 = rows.add<JsonArray>();
         JsonObject awBtn = row2.add<JsonObject>();
-        awBtn["text"] = "🚪 Поза домом";
+        awBtn["text"] = I18n::str(langId, S::BTN_AWAY);
         awBtn["callback_data"] = "aw:menu";
 
         JsonObject usrBtn = row2.add<JsonObject>();
-        usrBtn["text"] = "👥 Доступ";
+        usrBtn["text"] = I18n::str(langId, S::BTN_ACCESS);
         usrBtn["callback_data"] = "usr:list";
     }
 
@@ -206,24 +251,24 @@ String TelegramBot::buildStatusKeyboard(TgRole role) const
     return out;
 }
 
-String TelegramBot::buildAwayKeyboard(const AppSettings &cfg, const AwayRuntimeState &st) const
+String TelegramBot::buildAwayKeyboard(const AppSettings &cfg, const AwayRuntimeState &st, uint8_t langId) const
 {
     JsonDocument kb;
     JsonArray rows = kb["inline_keyboard"].to<JsonArray>();
 
     JsonArray ctrlRow = rows.add<JsonArray>();
     JsonObject onBtn = ctrlRow.add<JsonObject>();
-    onBtn["text"] = "🚪 Увімк";
+    onBtn["text"] = I18n::str(langId, S::BTN_ON);
     onBtn["callback_data"] = "aw:on";
 
     JsonObject offBtn = ctrlRow.add<JsonObject>();
-    offBtn["text"] = "🏠 Вимк";
+    offBtn["text"] = I18n::str(langId, S::BTN_OFF);
     offBtn["callback_data"] = "aw:off";
 
     if (st.autoEnabled)
     {
         JsonObject autoBtn = ctrlRow.add<JsonObject>();
-        autoBtn["text"] = "🤖 Авто";
+        autoBtn["text"] = I18n::str(langId, S::BTN_AUTO);
         autoBtn["callback_data"] = "aw:auto";
     }
 
@@ -242,9 +287,9 @@ String TelegramBot::buildAwayKeyboard(const AppSettings &cfg, const AwayRuntimeS
         for (size_t j = k; j < k + 2 && j < activeCount; ++j)
         {
             const size_t idx = activeIdx[j];
-            char txt[32];
+            char txt[36];
             char cb[16];
-            snprintf(txt, sizeof(txt), "%u Вт · %u хв",
+            snprintf(txt, sizeof(txt), I18n::str(langId, S::BTN_PRESET),
                      static_cast<unsigned>(cfg.awayPresets[idx].loadW),
                      static_cast<unsigned>(cfg.awayPresets[idx].delayMin));
             snprintf(cb, sizeof(cb), "aw:p:%u", static_cast<unsigned>(idx));
@@ -257,7 +302,7 @@ String TelegramBot::buildAwayKeyboard(const AppSettings &cfg, const AwayRuntimeS
 
     JsonArray backRow = rows.add<JsonArray>();
     JsonObject backBtn = backRow.add<JsonObject>();
-    backBtn["text"] = "◀️ Назад";
+    backBtn["text"] = I18n::str(langId, S::BTN_BACK);
     backBtn["callback_data"] = "st:back";
 
     String out;
@@ -265,14 +310,14 @@ String TelegramBot::buildAwayKeyboard(const AppSettings &cfg, const AwayRuntimeS
     return out;
 }
 
-String TelegramBot::buildAwayQuickKeyboard(const AppSettings &cfg, const AwayRuntimeState &st, bool isEmergency) const
+String TelegramBot::buildAwayQuickKeyboard(const AppSettings &cfg, const AwayRuntimeState &st, bool isEmergency, uint8_t langId) const
 {
     JsonDocument kb;
     JsonArray rows = kb["inline_keyboard"].to<JsonArray>();
     JsonArray row = rows.add<JsonArray>();
 
     JsonObject offBtn = row.add<JsonObject>();
-    offBtn["text"] = "🏠 Вимкнути режим";
+    offBtn["text"] = I18n::str(langId, S::BTN_AWAY_OFF);
     offBtn["callback_data"] = "aw:off";
 
     if (!isEmergency)
@@ -290,15 +335,70 @@ String TelegramBot::buildAwayQuickKeyboard(const AppSettings &cfg, const AwayRun
         }
         if (bestIdx >= 0)
         {
-            char txt[32];
+            char txt[36];
             char cb[16];
-            snprintf(txt, sizeof(txt), "⚡ Поріг %u Вт", static_cast<unsigned>(bestW));
+            snprintf(txt, sizeof(txt), I18n::str(langId, S::BTN_AWAY_LIMIT),
+                     static_cast<unsigned>(bestW));
             snprintf(cb, sizeof(cb), "aw:p:%d", bestIdx);
             JsonObject upBtn = row.add<JsonObject>();
             upBtn["text"] = txt;
             upBtn["callback_data"] = cb;
         }
     }
+
+    String out;
+    serializeJson(kb, out);
+    return out;
+}
+
+String TelegramBot::buildLangKeyboard(const AppSettings &cfg, const char *curLangCode, uint8_t langId) const
+{
+    JsonDocument kb;
+    JsonArray rows = kb["inline_keyboard"].to<JsonArray>();
+
+    const bool isAuto = (!curLangCode || curLangCode[0] == '\0');
+    const I18n::LangMeta &devMeta = I18n::langMeta(I18n::resolveLangId(cfg.lang));
+    char codeUp[4] = {};
+    for (size_t i = 0; i < 3 && devMeta.code[i] != '\0'; ++i)
+        codeUp[i] = static_cast<char>(toupper(static_cast<unsigned char>(devMeta.code[i])));
+
+    char autoTxt[48];
+    snprintf(autoTxt, sizeof(autoTxt), "%s%s (%s)",
+             isAuto ? "✓ " : "",
+             I18n::str(langId, S::BTN_LANG_AUTO),
+             codeUp);
+
+    JsonArray r1 = rows.add<JsonArray>();
+    JsonObject autoBtn = r1.add<JsonObject>();
+    autoBtn["text"] = autoTxt;
+    autoBtn["callback_data"] = "lg:auto";
+
+    // Dynamically render all compiled languages (2 per row)
+    for (size_t i = 0; i < I18n::LANG_COUNT; i += 2)
+    {
+        JsonArray row = rows.add<JsonArray>();
+        for (size_t j = i; j < i + 2 && j < I18n::LANG_COUNT; ++j)
+        {
+            const I18n::LangMeta &m = I18n::langMeta(static_cast<uint8_t>(j));
+            const bool selected = (!isAuto && strcmp(curLangCode, m.code) == 0);
+            char txt[48];
+            char cb[12];
+            if (m.flag && m.flag[0] != '\0')
+                snprintf(txt, sizeof(txt), "%s%s %s", selected ? "✓ " : "", m.flag, m.name);
+            else
+                snprintf(txt, sizeof(txt), "%s%s", selected ? "✓ " : "", m.name);
+            snprintf(cb, sizeof(cb), "lg:%s", m.code);
+
+            JsonObject btn = row.add<JsonObject>();
+            btn["text"] = txt;
+            btn["callback_data"] = cb;
+        }
+    }
+
+    JsonArray backRow = rows.add<JsonArray>();
+    JsonObject backBtn = backRow.add<JsonObject>();
+    backBtn["text"] = I18n::str(langId, S::BTN_BACK);
+    backBtn["callback_data"] = "st:back";
 
     String out;
     serializeJson(kb, out);
@@ -319,7 +419,7 @@ void TelegramBot::copyUtf8Safe(char *dst, size_t dstSize, const char *src)
     if (len >= dstSize)
     {
         len = dstSize - 1;
-        // Не розриваємо багатобайтовий UTF-8 символ (напр. кирилицю)
+        // Avoid splitting multi-byte UTF-8 sequences (e.g., Cyrillic)
         while (len > 0 && (static_cast<uint8_t>(src[len]) & 0xC0) == 0x80)
             --len;
     }
@@ -412,34 +512,66 @@ void TelegramBot::loadUsers()
         Preferences prefs;
         if (prefs.begin(TG_NVS_NAMESPACE, true))
         {
-            if (prefs.isKey(TG_NVS_USERS_KEY) &&
-                prefs.getBytesLength(TG_NVS_USERS_KEY) == sizeof(TgUserStore))
+            if (prefs.isKey(TG_NVS_USERS_KEY))
             {
-                TgUserStore store{};
-                if (prefs.getBytes(TG_NVS_USERS_KEY, &store, sizeof(store)) == sizeof(store) &&
-                    store.version == TG_STORE_VERSION &&
-                    store.count <= MAX_USERS)
+                const size_t blobLen = prefs.getBytesLength(TG_NVS_USERS_KEY);
+                if (blobLen == sizeof(TgUserStore))
                 {
-                    for (size_t i = 0; i < store.count; ++i)
+                    TgUserStore store{};
+                    if (prefs.getBytes(TG_NVS_USERS_KEY, &store, sizeof(store)) == sizeof(store) &&
+                        store.version == TG_STORE_VERSION &&
+                        store.count <= MAX_USERS)
                     {
-                        TgUserEntry e = store.entries[i];
-                        if (e.chatId == 0)
-                            continue;
-                        if (e.role < static_cast<uint8_t>(TgRole::User) ||
-                            e.role > static_cast<uint8_t>(TgRole::Owner))
+                        for (size_t i = 0; i < store.count; ++i)
                         {
-                            e.role = static_cast<uint8_t>(TgRole::User);
+                            TgUserEntry e = store.entries[i];
+                            if (e.chatId == 0)
+                                continue;
+                            if (e.role < static_cast<uint8_t>(TgRole::User) ||
+                                e.role > static_cast<uint8_t>(TgRole::Owner))
+                            {
+                                e.role = static_cast<uint8_t>(TgRole::User);
+                            }
+                            e.label[sizeof(e.label) - 1] = '\0';
+                            e.lang[sizeof(e.lang) - 1] = '\0';
+                            if (e.lang[0] != '\0' && !I18n::isSupported(e.lang))
+                                e.lang[0] = '\0';
+                            users_[userCount_++] = e;
                         }
-                        e.label[sizeof(e.label) - 1] = '\0';
-                        users_[userCount_++] = e;
+                        loadedFromBlob = true;
                     }
-                    loadedFromBlob = true;
+                }
+                else if (blobLen == sizeof(TgUserStoreV1))
+                {
+                    TgUserStoreV1 storeV1{};
+                    if (prefs.getBytes(TG_NVS_USERS_KEY, &storeV1, sizeof(storeV1)) == sizeof(storeV1) &&
+                        storeV1.version == TG_STORE_VERSION_V1 &&
+                        storeV1.count <= MAX_USERS)
+                    {
+                        for (size_t i = 0; i < storeV1.count; ++i)
+                        {
+                            const TgUserEntryV1 &oldE = storeV1.entries[i];
+                            if (oldE.chatId == 0)
+                                continue;
+                            TgUserEntry e{};
+                            e.chatId = oldE.chatId;
+                            e.role = (oldE.role >= static_cast<uint8_t>(TgRole::User) &&
+                                      oldE.role <= static_cast<uint8_t>(TgRole::Owner))
+                                         ? oldE.role
+                                         : static_cast<uint8_t>(TgRole::User);
+                            strlcpy(e.label, oldE.label, sizeof(e.label));
+                            e.lang[0] = '\0';
+                            users_[userCount_++] = e;
+                        }
+                        loadedFromBlob = true;
+                        needMigrateSave = true;
+                    }
                 }
             }
             prefs.end();
         }
 
-        // Одноразова міграція зі старого CSV tg_chat_ids (перший стає Owner, решта Admin)
+        // One-time migration from legacy CSV tg_chat_ids (first becomes Owner, rest Admin)
         if (!loadedFromBlob)
         {
             const AppSettings cfg = settings_.get();
@@ -452,6 +584,7 @@ void TelegramBot::loadUsers()
                 TgUserEntry e{};
                 e.chatId = ids[i];
                 e.role = static_cast<uint8_t>((userCount_ == 0) ? TgRole::Owner : TgRole::Admin);
+                e.lang[0] = '\0';
                 snprintf(e.label, sizeof(e.label), "%s %u",
                          (userCount_ == 0) ? "Owner" : "Admin",
                          static_cast<unsigned>(userCount_ + 1));
@@ -464,8 +597,10 @@ void TelegramBot::loadUsers()
         if (needMigrateSave)
         {
             saveUsersLocked();
-            Serial.printf("[TG] Migrated %u chat IDs into NVS '%s'\n",
-                          static_cast<unsigned>(userCount_), TG_NVS_NAMESPACE);
+            Serial.printf("[TG] Migrated %u users to V%u NVS store '%s'\n",
+                          static_cast<unsigned>(userCount_),
+                          static_cast<unsigned>(TG_STORE_VERSION),
+                          TG_NVS_NAMESPACE);
         }
         else
         {
@@ -534,6 +669,54 @@ TgRole TelegramBot::getUserRole(int64_t chatId) const
     return role;
 }
 
+void TelegramBot::getUserLangCode(int64_t chatId, char *out, size_t outSize) const
+{
+    if (!out || outSize == 0)
+        return;
+    out[0] = '\0';
+    if (xSemaphoreTake(dataMutex_, pdMS_TO_TICKS(100)) == pdTRUE)
+    {
+        const int idx = findUserIndexLocked(chatId);
+        if (idx >= 0)
+            strlcpy(out, users_[idx].lang, outSize);
+        xSemaphoreGive(dataMutex_);
+    }
+}
+
+bool TelegramBot::setUserLangCode(int64_t chatId, const char *code)
+{
+    char clean[4] = "";
+    if (code && code[0] != '\0' && I18n::isSupported(code))
+        strlcpy(clean, code, sizeof(clean));
+
+    bool ok = false;
+    if (xSemaphoreTake(dataMutex_, pdMS_TO_TICKS(300)) == pdTRUE)
+    {
+        const int idx = findUserIndexLocked(chatId);
+        if (idx >= 0)
+        {
+            if (strcmp(users_[idx].lang, clean) == 0)
+            {
+                ok = true;
+            }
+            else
+            {
+                strlcpy(users_[idx].lang, clean, sizeof(users_[idx].lang));
+                ok = saveUsersLocked();
+            }
+        }
+        xSemaphoreGive(dataMutex_);
+    }
+    return ok;
+}
+
+uint8_t TelegramBot::getUserLangId(const AppSettings &cfg, int64_t chatId) const
+{
+    char code[4] = "";
+    getUserLangCode(chatId, code, sizeof(code));
+    return resolveUserLangId(code, I18n::resolveLangId(cfg.lang));
+}
+
 TgInviteResult TelegramBot::createInvite(TgRole role)
 {
     TgInviteResult res;
@@ -541,7 +724,7 @@ TgInviteResult TelegramBot::createInvite(TgRole role)
 
     if (xSemaphoreTake(dataMutex_, pdMS_TO_TICKS(200)) == pdTRUE)
     {
-        // Bootstrap: найперше запрошення у порожньому боті завжди Admin (-> стане Owner)
+        // Bootstrap: first invite on an empty bot always grants Admin (-> Owner)
         if (userCount_ == 0)
             effectiveRole = TgRole::Admin;
 
@@ -607,7 +790,7 @@ TelegramBot::InviteResult TelegramBot::consumeInviteAndAddUser(int64_t chatId,
 
         if (matchedIdx >= 0)
         {
-            // Одноразовий токен — спалюємо одразу після збігу
+            // One-time token — burn immediately on match
             invites_[matchedIdx].active = false;
             memset(invites_[matchedIdx].token, 0, sizeof(invites_[matchedIdx].token));
 
@@ -641,6 +824,7 @@ TelegramBot::InviteResult TelegramBot::consumeInviteAndAddUser(int64_t chatId,
                 TgUserEntry e{};
                 e.chatId = chatId;
                 e.role = static_cast<uint8_t>(targetRole);
+                e.lang[0] = '\0';
                 copyUtf8Safe(e.label, sizeof(e.label), label);
                 users_[userCount_++] = e;
                 saveUsersLocked();
@@ -749,7 +933,7 @@ bool TelegramBot::removeUserFromWeb(int64_t targetChatId)
             --userCount_;
             memset(&users_[userCount_], 0, sizeof(TgUserEntry));
 
-            // Якщо Owner видалено через захищену веб-панель — передаємо статус першому Admin
+            // Promote first remaining Admin to Owner when Owner is removed via web panel
             if (wasOwner)
             {
                 for (size_t i = 0; i < userCount_; ++i)
@@ -817,6 +1001,7 @@ String TelegramBot::buildUsersJson() const
             o["chat_id"] = idBuf;
             o["role"] = roleToStr(static_cast<TgRole>(users_[i].role));
             o["label"] = users_[i].label;
+            o["lang"] = (users_[i].lang[0] != '\0') ? users_[i].lang : "auto";
         }
         xSemaphoreGive(dataMutex_);
     }
@@ -869,10 +1054,11 @@ void TelegramBot::taskLoop()
                 explicit BusyGuard(std::atomic<bool> &f) : flag(f) { flag.store(true); }
                 ~BusyGuard() { flag.store(false); }
             } busyGuard(busy_);
+
             const AppSettings cfg = settings_.get();
             const bool configured = (cfg.tgToken[0] != '\0');
 
-            // Якщо токен змінили або стерли — скидаємо кеш getMe, команди й активні лінки
+            // Reset cached getMe, commands, and invite links when bot token changes
             if (strcmp(cfg.tgToken, lastToken_) != 0)
             {
                 strlcpy(lastToken_, cfg.tgToken, sizeof(lastToken_));
@@ -886,6 +1072,13 @@ void TelegramBot::taskLoop()
                     memset(invites_, 0, sizeof(invites_));
                     xSemaphoreGive(dataMutex_);
                 }
+            }
+
+            // Re-register global and Auto-language slash commands when device language changes
+            if (strcmp(cfg.lang, lastLang_) != 0)
+            {
+                strlcpy(lastLang_, cfg.lang, sizeof(lastLang_));
+                commandsRegistered_ = false;
             }
 
             if (xSemaphoreTake(statusMutex_, pdMS_TO_TICKS(50)) == pdTRUE)
@@ -907,7 +1100,7 @@ void TelegramBot::taskLoop()
                 continue;
             }
 
-            // Автоматично дістаємо @username бота через /getMe (потрібен для deep links)
+            // Resolve bot @username via /getMe for invite deep links
             const bool needUsername = (getBotUsername().length() == 0);
             if (needUsername && (lastGetMeAttemptMs_ == 0 || (millis() - lastGetMeAttemptMs_) >= GET_ME_RETRY_MS))
             {
@@ -917,7 +1110,10 @@ void TelegramBot::taskLoop()
 
             if (testRequested_.exchange(false))
             {
-                broadcast(cfg, "✅ Тестове повідомлення від MUST Inverter Monitor!\n\n" + buildStatusMessage(cfg), false, nullptr);
+                broadcastByLang(cfg, false, [&](uint8_t lid, String &msg, String &)
+                                {
+                    msg = I18n::str(lid, S::TEST_MSG_HDR);
+                    msg += buildStatusMessage(cfg, lid); });
             }
 
             if (!cfg.tgEnabled)
@@ -1042,30 +1238,33 @@ bool TelegramBot::isQuietHour(const AppSettings &cfg)
     return (h >= cfg.tgQuietStart || h < cfg.tgQuietEnd);
 }
 
-String TelegramBot::fmtDuration(uint32_t sec)
+String TelegramBot::fmtDuration(uint32_t sec, uint8_t langId)
 {
     const uint32_t mins = sec / 60;
     if (mins < 1)
-        return "<1 хв";
+        return I18n::str(langId, S::DUR_LT1);
     const uint32_t h = mins / 60;
     const uint32_t m = mins % 60;
     char buf[32];
     if (h > 0)
-        snprintf(buf, sizeof(buf), "%lu год %lu хв", static_cast<unsigned long>(h), static_cast<unsigned long>(m));
+        snprintf(buf, sizeof(buf), I18n::str(langId, S::DUR_HM),
+                 static_cast<unsigned long>(h), static_cast<unsigned long>(m));
     else
-        snprintf(buf, sizeof(buf), "%lu хв", static_cast<unsigned long>(m));
+        snprintf(buf, sizeof(buf), I18n::str(langId, S::DUR_M),
+                 static_cast<unsigned long>(m));
     return String(buf);
 }
 
-String TelegramBot::fmtEtaClock(uint32_t etaEpoch)
+String TelegramBot::fmtEtaClock(uint32_t etaEpoch, uint8_t langId)
 {
     if (etaEpoch < MIN_VALID_EPOCH)
         return "";
     time_t ts = static_cast<time_t>(etaEpoch);
     struct tm tmLocal{};
     localtime_r(&ts, &tmLocal);
-    char buf[20];
-    snprintf(buf, sizeof(buf), " (до %02d:%02d)", tmLocal.tm_hour, tmLocal.tm_min);
+    char buf[28];
+    snprintf(buf, sizeof(buf), I18n::str(langId, S::ETA_UNTIL),
+             tmLocal.tm_hour, tmLocal.tm_min);
     return String(buf);
 }
 
@@ -1203,39 +1402,26 @@ void TelegramBot::answerCallbackQuery(const AppSettings &cfg, const char *cbId, 
     client.stop();
 }
 
-void TelegramBot::broadcast(const AppSettings &cfg, const String &text, bool silent, const char *replyMarkupJson)
+void TelegramBot::broadcastStr(const AppSettings &cfg, bool silent, I18n::StrId id)
 {
-    int64_t ids[MAX_USERS];
-    size_t n = 0;
-
-    if (xSemaphoreTake(dataMutex_, pdMS_TO_TICKS(150)) == pdTRUE)
-    {
-        n = userCount_;
-        for (size_t i = 0; i < n; ++i)
-            ids[i] = users_[i].chatId;
-        xSemaphoreGive(dataMutex_);
-    }
-
-    for (size_t i = 0; i < n; ++i)
-    {
-        if (paused_.load())
-            break;
-        sendMessage(cfg, ids[i], text, silent, replyMarkupJson);
-        if (i + 1 < n)
-            vTaskDelay(pdMS_TO_TICKS(50));
-    }
+    broadcastByLang(cfg, silent, [id](uint8_t lid, String &msg, String &)
+                    { msg = I18n::str(lid, id); });
 }
 
-void TelegramBot::syncChatCommands(const AppSettings &cfg, int64_t chatId, TgRole role)
+void TelegramBot::syncChatCommands(const AppSettings &cfg, int64_t chatId, TgRole role, const char *userLangCode)
 {
     if (paused_.load() || WiFi.status() != WL_CONNECTED || chatId == 0)
         return;
 
-    if (!isAdminRole(role))
+    const bool isAuto = (!userLangCode || userLangCode[0] == '\0');
+    // Regular users on Auto inherit the global command menu
+    if (!isAdminRole(role) && isAuto)
     {
         deleteChatCommands(cfg, chatId);
         return;
     }
+
+    const uint8_t lid = resolveUserLangId(userLangCode, I18n::resolveLangId(cfg.lang));
 
     WiFiClientSecure client;
     client.setInsecure();
@@ -1253,22 +1439,28 @@ void TelegramBot::syncChatCommands(const AppSettings &cfg, int64_t chatId, TgRol
         return;
     http.addHeader("Content-Type", "application/json");
 
-    char body[896];
-    snprintf(body, sizeof(body),
-             "{\"scope\":{\"type\":\"chat\",\"chat_id\":%lld},"
-             "\"commands\":["
-             "{\"command\":\"status\",\"description\":\"Стан інвертора та АКБ\"},"
-             "{\"command\":\"schedule\",\"description\":\"Графік відключень на день\"},"
-             "{\"command\":\"away\",\"description\":\"Режим «Поза домом»\"},"
-             "{\"command\":\"invite\",\"description\":\"Посилання-запрошення\"},"
-             "{\"command\":\"users\",\"description\":\"Список доступу\"},"
-             "{\"command\":\"today\",\"description\":\"Статистика за сьогодні\"},"
-             "{\"command\":\"leave\",\"description\":\"Відписатися від сповіщень\"},"
-             "{\"command\":\"help\",\"description\":\"Довідка\"}"
-             "]}",
-             static_cast<long long>(chatId));
+    JsonDocument doc;
+    doc["scope"]["type"] = "chat";
+    doc["scope"]["chat_id"] = chatId;
+    JsonArray cmds = doc["commands"].to<JsonArray>();
 
-    http.POST(body);
+    appendCmd(cmds, "status", I18n::str(lid, S::CMD_STATUS));
+    appendCmd(cmds, "schedule", I18n::str(lid, S::CMD_SCHEDULE));
+    appendCmd(cmds, "today", I18n::str(lid, S::CMD_TODAY));
+    if (isAdminRole(role))
+    {
+        appendCmd(cmds, "away", I18n::str(lid, S::CMD_AWAY));
+        appendCmd(cmds, "invite", I18n::str(lid, S::CMD_INVITE));
+        appendCmd(cmds, "users", I18n::str(lid, S::CMD_USERS));
+    }
+    appendCmd(cmds, "lang", I18n::str(lid, S::CMD_LANG));
+    appendCmd(cmds, "leave", I18n::str(lid, S::CMD_LEAVE));
+    appendCmd(cmds, "help", I18n::str(lid, S::CMD_HELP));
+
+    String payload;
+    serializeJson(doc, payload);
+
+    http.POST(payload);
     http.end();
     client.stop();
 }
@@ -1309,6 +1501,8 @@ void TelegramBot::registerCommands(const AppSettings &cfg)
     if (paused_.load() || WiFi.status() != WL_CONNECTED)
         return;
 
+    const uint8_t defaultLang = I18n::resolveLangId(cfg.lang);
+
     WiFiClientSecure client;
     client.setInsecure();
     client.setTimeout(TLS_TIMEOUT_SEC);
@@ -1325,16 +1519,19 @@ void TelegramBot::registerCommands(const AppSettings &cfg)
         return;
     http.addHeader("Content-Type", "application/json");
 
-    const char *body =
-        "{\"commands\":["
-        "{\"command\":\"status\",\"description\":\"Стан інвертора та АКБ\"},"
-        "{\"command\":\"schedule\",\"description\":\"Графік відключень на день\"},"
-        "{\"command\":\"today\",\"description\":\"Статистика за сьогодні\"},"
-        "{\"command\":\"leave\",\"description\":\"Відписатися від сповіщень\"},"
-        "{\"command\":\"help\",\"description\":\"Довідка\"}"
-        "]}";
+    JsonDocument doc;
+    JsonArray cmds = doc["commands"].to<JsonArray>();
+    appendCmd(cmds, "status", I18n::str(defaultLang, S::CMD_STATUS));
+    appendCmd(cmds, "schedule", I18n::str(defaultLang, S::CMD_SCHEDULE));
+    appendCmd(cmds, "today", I18n::str(defaultLang, S::CMD_TODAY));
+    appendCmd(cmds, "lang", I18n::str(defaultLang, S::CMD_LANG));
+    appendCmd(cmds, "leave", I18n::str(defaultLang, S::CMD_LEAVE));
+    appendCmd(cmds, "help", I18n::str(defaultLang, S::CMD_HELP));
 
-    const int code = http.POST(body);
+    String payload;
+    serializeJson(doc, payload);
+
+    const int code = http.POST(payload);
     http.end();
     client.stop();
 
@@ -1343,31 +1540,37 @@ void TelegramBot::registerCommands(const AppSettings &cfg)
 
     commandsRegistered_ = true;
 
-    int64_t adminIds[MAX_USERS];
-    TgRole adminRoles[MAX_USERS];
-    size_t adminCount = 0;
+    struct SyncItem
+    {
+        int64_t chatId;
+        TgRole role;
+        char lang[4];
+    };
+    SyncItem items[MAX_USERS];
+    size_t syncCount = 0;
 
     if (xSemaphoreTake(dataMutex_, pdMS_TO_TICKS(150)) == pdTRUE)
     {
         for (size_t i = 0; i < userCount_; ++i)
         {
             const TgRole r = static_cast<TgRole>(users_[i].role);
-            if (isAdminRole(r))
+            if (isAdminRole(r) || users_[i].lang[0] != '\0')
             {
-                adminIds[adminCount] = users_[i].chatId;
-                adminRoles[adminCount] = r;
-                ++adminCount;
+                items[syncCount].chatId = users_[i].chatId;
+                items[syncCount].role = r;
+                strlcpy(items[syncCount].lang, users_[i].lang, sizeof(items[syncCount].lang));
+                ++syncCount;
             }
         }
         xSemaphoreGive(dataMutex_);
     }
 
-    for (size_t i = 0; i < adminCount; ++i)
+    for (size_t i = 0; i < syncCount; ++i)
     {
         if (paused_.load())
             break;
-        syncChatCommands(cfg, adminIds[i], adminRoles[i]);
-        if (i + 1 < adminCount)
+        syncChatCommands(cfg, items[i].chatId, items[i].role, items[i].lang);
+        if (i + 1 < syncCount)
             vTaskDelay(pdMS_TO_TICKS(50));
     }
 }
@@ -1497,40 +1700,37 @@ void TelegramBot::pollUpdates(const AppSettings &cfg)
     }
 }
 
-void TelegramBot::sendInviteLink(const AppSettings &cfg, int64_t chatId, int64_t msgId, bool editMsg, TgRole role)
+void TelegramBot::sendInviteLink(const AppSettings &cfg, int64_t chatId, int64_t msgId, bool editMsg, TgRole role, uint8_t langId)
 {
     if (getBotUsername().length() == 0)
         fetchBotUsername(cfg);
 
     const TgInviteResult inv = createInvite(role);
+    const String kb = buildInviteMenuKeyboard(langId);
     if (!inv.ok || inv.url[0] == '\0')
     {
-        const String errTxt = "⚠️ Не вдалося отримати @username бота через getMe. Перевір Bot Token та інтернет.";
+        const String errTxt = I18n::str(langId, S::INV_GETME_ERR);
         if (editMsg)
-            editMessageText(cfg, chatId, msgId, errTxt, KB_INVITE_MENU);
+            editMessageText(cfg, chatId, msgId, errTxt, kb.c_str());
         else
-            sendMessage(cfg, chatId, errTxt, false, KB_INVITE_MENU);
+            sendMessage(cfg, chatId, errTxt, false, kb.c_str());
         return;
     }
 
-    char buf[340];
-    snprintf(buf, sizeof(buf),
-             "%s Одноразове посилання (%s)\n"
-             "⏳ Дійсне: %lu хв\n\n"
-             "%s\n\n"
-             "Перешли це посилання людині — після натискання Start доступ надається автоматично.",
+    char buf[512];
+    snprintf(buf, sizeof(buf), I18n::str(langId, S::INV_MSG),
              roleIcon(inv.role),
-             roleToUk(inv.role),
+             roleToLabel(inv.role, langId),
              static_cast<unsigned long>(inv.ttlSec / 60),
              inv.url);
 
     if (editMsg)
-        editMessageText(cfg, chatId, msgId, String(buf), KB_INVITE_MENU);
+        editMessageText(cfg, chatId, msgId, String(buf), kb.c_str());
     else
-        sendMessage(cfg, chatId, String(buf), false, KB_INVITE_MENU);
+        sendMessage(cfg, chatId, String(buf), false, kb.c_str());
 }
 
-void TelegramBot::buildUsersMessageAndKeyboard(TgRole actorRole, int64_t actorChatId, String &outText, String &outMarkup) const
+void TelegramBot::buildUsersMessageAndKeyboard(TgRole actorRole, int64_t actorChatId, uint8_t langId, String &outText, String &outMarkup) const
 {
     TgUserEntry snap[MAX_USERS];
     size_t count = 0;
@@ -1543,18 +1743,17 @@ void TelegramBot::buildUsersMessageAndKeyboard(TgRole actorRole, int64_t actorCh
         xSemaphoreGive(dataMutex_);
     }
 
-    outText = "👥 Список доступу (";
-    outText += String(static_cast<unsigned>(count));
-    outText += "/";
-    outText += String(static_cast<unsigned>(MAX_USERS));
-    outText += "):\n\n";
+    char hdr[64];
+    snprintf(hdr, sizeof(hdr), I18n::str(langId, S::USERS_HDR),
+             static_cast<unsigned>(count), static_cast<unsigned>(MAX_USERS));
+    outText = hdr;
 
     JsonDocument kb;
     JsonArray rows = kb["inline_keyboard"].to<JsonArray>();
 
     if (count == 0)
     {
-        outText += "Порожньо.";
+        outText += I18n::str(langId, S::USERS_EMPTY);
     }
     else
     {
@@ -1565,9 +1764,9 @@ void TelegramBot::buildUsersMessageAndKeyboard(TgRole actorRole, int64_t actorCh
             outText += " ";
             outText += snap[i].label;
             outText += " — ";
-            outText += roleToUk(r);
+            outText += roleToLabel(r, langId);
             if (snap[i].chatId == actorChatId)
-                outText += " (ти)";
+                outText += I18n::str(langId, S::USERS_YOU);
             outText += "\n";
 
             const bool canDelete =
@@ -1578,9 +1777,9 @@ void TelegramBot::buildUsersMessageAndKeyboard(TgRole actorRole, int64_t actorCh
             if (canDelete)
             {
                 char cbData[32];
+                char btnText[64];
                 snprintf(cbData, sizeof(cbData), "usr:del:%lld", static_cast<long long>(snap[i].chatId));
-                String btnText = "🗑 Видалити ";
-                btnText += snap[i].label;
+                snprintf(btnText, sizeof(btnText), I18n::str(langId, S::BTN_REMOVE_USER), snap[i].label);
 
                 JsonArray row = rows.add<JsonArray>();
                 JsonObject btn = row.add<JsonObject>();
@@ -1592,15 +1791,15 @@ void TelegramBot::buildUsersMessageAndKeyboard(TgRole actorRole, int64_t actorCh
 
     JsonArray navRow = rows.add<JsonArray>();
     JsonObject invBtn = navRow.add<JsonObject>();
-    invBtn["text"] = "➕ Створити лінк";
+    invBtn["text"] = I18n::str(langId, S::BTN_CREATE_LINK);
     invBtn["callback_data"] = "inv:menu";
     JsonObject refBtn = navRow.add<JsonObject>();
-    refBtn["text"] = "🔄 Оновити";
+    refBtn["text"] = I18n::str(langId, S::BTN_REFRESH);
     refBtn["callback_data"] = "usr:list";
 
     JsonArray backRow = rows.add<JsonArray>();
     JsonObject backBtn = backRow.add<JsonObject>();
-    backBtn["text"] = "◀️ Назад";
+    backBtn["text"] = I18n::str(langId, S::BTN_BACK);
     backBtn["callback_data"] = "st:back";
 
     outMarkup = "";
@@ -1610,65 +1809,95 @@ void TelegramBot::buildUsersMessageAndKeyboard(TgRole actorRole, int64_t actorCh
 void TelegramBot::handleCallback(const AppSettings &cfg, int64_t chatId, int64_t msgId, const char *cbId, const String &data)
 {
     const TgRole role = getUserRole(chatId);
+    const uint8_t defaultLang = I18n::resolveLangId(cfg.lang);
+    const uint8_t lid = (role == TgRole::None) ? defaultLang : getUserLangId(cfg, chatId);
+
     if (role == TgRole::None)
     {
-        answerCallbackQuery(cfg, cbId, "⛔ Доступ закрито");
+        answerCallbackQuery(cfg, cbId, I18n::str(lid, S::TOAST_DENIED));
         return;
     }
 
     if (data == "st:ref" || data == "st:back")
     {
-        answerCallbackQuery(cfg, cbId, (data == "st:ref") ? "Оновлено" : nullptr);
-        editMessageText(cfg, chatId, msgId, buildStatusMessage(cfg), buildStatusKeyboard(role).c_str());
+        answerCallbackQuery(cfg, cbId, (data == "st:ref") ? I18n::str(lid, S::TOAST_UPDATED) : nullptr);
+        editMessageText(cfg, chatId, msgId, buildStatusMessage(cfg, lid), buildStatusKeyboard(cfg, role, lid).c_str());
         return;
     }
 
     if (data == "sc:day")
     {
-        answerCallbackQuery(cfg, cbId, "Оновлено");
-        static constexpr const char *KB_SCHED =
-            "{\"inline_keyboard\":[["
-            "{\"text\":\"🔄 Оновити\",\"callback_data\":\"sc:day\"},"
-            "{\"text\":\"◀️ Назад\",\"callback_data\":\"st:back\"}"
-            "]]}";
-        editMessageText(cfg, chatId, msgId, outage_.buildScheduleText(cfg), KB_SCHED);
+        answerCallbackQuery(cfg, cbId, I18n::str(lid, S::TOAST_UPDATED));
+        const String kb = buildScheduleKeyboard(lid);
+        editMessageText(cfg, chatId, msgId, outage_.buildScheduleText(cfg, lid), kb.c_str());
         return;
     }
 
+    if (data.startsWith("lg:"))
+    {
+        const String sub = data.substring(3);
+        char curCode[4] = "";
+        getUserLangCode(chatId, curCode, sizeof(curCode));
+
+        bool changed = false;
+        if (sub == "auto")
+        {
+            setUserLangCode(chatId, "");
+            curCode[0] = '\0';
+            changed = true;
+        }
+        else if (sub != "menu" && I18n::isSupported(sub.c_str()))
+        {
+            setUserLangCode(chatId, sub.c_str());
+            strlcpy(curCode, sub.c_str(), sizeof(curCode));
+            changed = true;
+        }
+
+        if (changed)
+            syncChatCommands(cfg, chatId, role, curCode);
+
+        const uint8_t nextLid = resolveUserLangId(curCode, defaultLang);
+        answerCallbackQuery(cfg, cbId, changed ? I18n::str(nextLid, S::TOAST_LANG_UPDATED) : nullptr);
+        editMessageText(cfg, chatId, msgId,
+                        buildLangMenuMessage(cfg, curCode, nextLid),
+                        buildLangKeyboard(cfg, curCode, nextLid).c_str());
+        return;
+    }
+
+    // All actions below require Admin or Owner role
     if (!isAdminRole(role))
     {
-        answerCallbackQuery(cfg, cbId, "⛔ Потрібні права Admin");
+        answerCallbackQuery(cfg, cbId, I18n::str(lid, S::TOAST_ADMIN_REQ));
         return;
     }
 
     if (data == "inv:menu")
     {
         answerCallbackQuery(cfg, cbId, nullptr);
-        editMessageText(cfg, chatId, msgId,
-                        "➕ Обери тип одноразового посилання (дійсне 15 хв):",
-                        KB_INVITE_MENU);
+        const String kb = buildInviteMenuKeyboard(lid);
+        editMessageText(cfg, chatId, msgId, I18n::str(lid, S::INV_CHOOSE), kb.c_str());
         return;
     }
 
     if (data == "inv:u")
     {
-        answerCallbackQuery(cfg, cbId, "Створено лінк User");
-        sendInviteLink(cfg, chatId, msgId, true, TgRole::User);
+        answerCallbackQuery(cfg, cbId, I18n::str(lid, S::TOAST_INV_U));
+        sendInviteLink(cfg, chatId, msgId, true, TgRole::User, lid);
         return;
     }
 
     if (data == "inv:a")
     {
-        answerCallbackQuery(cfg, cbId, "Створено лінк Admin");
-        sendInviteLink(cfg, chatId, msgId, true, TgRole::Admin);
+        answerCallbackQuery(cfg, cbId, I18n::str(lid, S::TOAST_INV_A));
+        sendInviteLink(cfg, chatId, msgId, true, TgRole::Admin, lid);
         return;
     }
 
     if (data == "usr:list")
     {
-        answerCallbackQuery(cfg, cbId, "Оновлено");
+        answerCallbackQuery(cfg, cbId, I18n::str(lid, S::TOAST_UPDATED));
         String txt, kb;
-        buildUsersMessageAndKeyboard(role, chatId, txt, kb);
+        buildUsersMessageAndKeyboard(role, chatId, lid, txt, kb);
         editMessageText(cfg, chatId, msgId, txt, kb.c_str());
         return;
     }
@@ -1679,17 +1908,17 @@ void TelegramBot::handleCallback(const AppSettings &cfg, int64_t chatId, int64_t
         char removedLabel[24] = "";
         if (removeUserByActor(chatId, targetId, removedLabel, sizeof(removedLabel)))
         {
-            char toast[48];
-            snprintf(toast, sizeof(toast), "Видалено: %s", removedLabel);
+            char toast[64];
+            snprintf(toast, sizeof(toast), I18n::str(lid, S::TOAST_REMOVED), removedLabel);
             answerCallbackQuery(cfg, cbId, toast);
             deleteChatCommands(cfg, targetId);
         }
         else
         {
-            answerCallbackQuery(cfg, cbId, "⛔ Неможливо видалити");
+            answerCallbackQuery(cfg, cbId, I18n::str(lid, S::TOAST_CANNOT_RM));
         }
         String txt, kb;
-        buildUsersMessageAndKeyboard(role, chatId, txt, kb);
+        buildUsersMessageAndKeyboard(role, chatId, lid, txt, kb);
         editMessageText(cfg, chatId, msgId, txt, kb.c_str());
         return;
     }
@@ -1698,7 +1927,7 @@ void TelegramBot::handleCallback(const AppSettings &cfg, int64_t chatId, int64_t
     {
         answerCallbackQuery(cfg, cbId, nullptr);
         const AwayRuntimeState st = settings_.getAwayState();
-        editMessageText(cfg, chatId, msgId, buildAwayMenuMessage(), buildAwayKeyboard(cfg, st).c_str());
+        editMessageText(cfg, chatId, msgId, buildAwayMenuMessage(lid), buildAwayKeyboard(cfg, st, lid).c_str());
         return;
     }
 
@@ -1711,8 +1940,8 @@ void TelegramBot::handleCallback(const AppSettings &cfg, int64_t chatId, int64_t
         lastAwayFastAlertMs_ = 0;
         const AwayRuntimeState st = settings_.getAwayState();
         lastEffectiveAway_ = st.effectiveAway;
-        answerCallbackQuery(cfg, cbId, "Режим «Поза домом» УВІМК");
-        editMessageText(cfg, chatId, msgId, buildAwayMenuMessage(), buildAwayKeyboard(settings_.get(), st).c_str());
+        answerCallbackQuery(cfg, cbId, I18n::str(lid, S::TOAST_AWAY_ON));
+        editMessageText(cfg, chatId, msgId, buildAwayMenuMessage(lid), buildAwayKeyboard(settings_.get(), st, lid).c_str());
     }
     else if (data == "aw:off")
     {
@@ -1723,8 +1952,8 @@ void TelegramBot::handleCallback(const AppSettings &cfg, int64_t chatId, int64_t
         lastAwayFastAlertMs_ = 0;
         const AwayRuntimeState st = settings_.getAwayState();
         lastEffectiveAway_ = st.effectiveAway;
-        answerCallbackQuery(cfg, cbId, "Режим «Поза домом» ВИМК");
-        editMessageText(cfg, chatId, msgId, buildAwayMenuMessage(), buildAwayKeyboard(settings_.get(), st).c_str());
+        answerCallbackQuery(cfg, cbId, I18n::str(lid, S::TOAST_AWAY_OFF));
+        editMessageText(cfg, chatId, msgId, buildAwayMenuMessage(lid), buildAwayKeyboard(settings_.get(), st, lid).c_str());
     }
     else if (data == "aw:auto")
     {
@@ -1735,8 +1964,9 @@ void TelegramBot::handleCallback(const AppSettings &cfg, int64_t chatId, int64_t
         lastAwayFastAlertMs_ = 0;
         const AwayRuntimeState st = settings_.getAwayState();
         lastEffectiveAway_ = st.effectiveAway;
-        answerCallbackQuery(cfg, cbId, st.autoEnabled ? "Повернуто в авторежим" : "Авторежим вимкнено в налаштуваннях");
-        editMessageText(cfg, chatId, msgId, buildAwayMenuMessage(), buildAwayKeyboard(settings_.get(), st).c_str());
+        answerCallbackQuery(cfg, cbId,
+                            I18n::str(lid, st.autoEnabled ? S::TOAST_AWAY_AUTO : S::TOAST_AWAY_AUTO_DIS));
+        editMessageText(cfg, chatId, msgId, buildAwayMenuMessage(lid), buildAwayKeyboard(settings_.get(), st, lid).c_str());
     }
     else if (data.startsWith("aw:p:"))
     {
@@ -1753,15 +1983,15 @@ void TelegramBot::handleCallback(const AppSettings &cfg, int64_t chatId, int64_t
             lastAwayFastAlertMs_ = 0;
             const AwayRuntimeState st = settings_.getAwayState();
             lastEffectiveAway_ = st.effectiveAway;
-            char toast[48];
-            snprintf(toast, sizeof(toast), "УВІМК (>%u Вт / %u хв)",
+            char toast[64];
+            snprintf(toast, sizeof(toast), I18n::str(lid, S::TOAST_PRESET_ON),
                      static_cast<unsigned>(w), static_cast<unsigned>(m));
             answerCallbackQuery(cfg, cbId, toast);
-            editMessageText(cfg, chatId, msgId, buildAwayMenuMessage(), buildAwayKeyboard(settings_.get(), st).c_str());
+            editMessageText(cfg, chatId, msgId, buildAwayMenuMessage(lid), buildAwayKeyboard(settings_.get(), st, lid).c_str());
         }
         else
         {
-            answerCallbackQuery(cfg, cbId, "Пресет вимкнено");
+            answerCallbackQuery(cfg, cbId, I18n::str(lid, S::TOAST_PRESET_DIS));
         }
     }
     else if (data.startsWith("aw:"))
@@ -1776,10 +2006,10 @@ void TelegramBot::handleCallback(const AppSettings &cfg, int64_t chatId, int64_t
             lastAwayFastAlertMs_ = 0;
             const AwayRuntimeState st = settings_.getAwayState();
             lastEffectiveAway_ = st.effectiveAway;
-            char toast[44];
-            snprintf(toast, sizeof(toast), "УВІМК (>%ld Вт)", parsedW);
+            char toast[48];
+            snprintf(toast, sizeof(toast), I18n::str(lid, S::TOAST_LIMIT_ON), parsedW);
             answerCallbackQuery(cfg, cbId, toast);
-            editMessageText(cfg, chatId, msgId, buildAwayMenuMessage(), buildAwayKeyboard(settings_.get(), st).c_str());
+            editMessageText(cfg, chatId, msgId, buildAwayMenuMessage(lid), buildAwayKeyboard(settings_.get(), st, lid).c_str());
         }
         else
         {
@@ -1810,33 +2040,38 @@ void TelegramBot::handleCommand(const AppSettings &cfg, int64_t chatId, bool isP
         cmd = cmd.substring(0, at);
     cmd.toLowerCase();
 
-    // Обробка deep-link запрошення: /start <token> (тільки в приватному чаті)
+    const uint8_t defaultLang = I18n::resolveLangId(cfg.lang);
+
+    // Handle deep-link invite: /start <token> (private chat only)
     if (cmd == "/start" && arg.length() > 0 && isPrivate)
     {
         TgRole grantedRole = TgRole::None;
         int64_t ownerId = 0;
         const InviteResult invRes = consumeInviteAndAddUser(chatId, label, arg.c_str(), grantedRole, ownerId);
+        const uint8_t userLid = (getUserRole(chatId) != TgRole::None) ? getUserLangId(cfg, chatId) : defaultLang;
 
         if (invRes == InviteResult::Added || invRes == InviteResult::Upgraded)
         {
-            String welcome = (invRes == InviteResult::Added)
-                                 ? "✅ Доступ надано!\n"
-                                 : "🔼 Роль оновлено!\n";
-            welcome += "Твоя роль: ";
+            String welcome = I18n::str(userLid, (invRes == InviteResult::Added) ? S::START_ADDED : S::START_UPGRADED);
+            welcome += I18n::str(userLid, S::START_ROLE);
             welcome += roleIcon(grantedRole);
             welcome += " ";
-            welcome += roleToUk(grantedRole);
+            welcome += roleToLabel(grantedRole, userLid);
             welcome += "\n\n";
-            welcome += buildHelpMessage(cfg, grantedRole);
-            sendMessage(cfg, chatId, welcome, false, buildStatusKeyboard(grantedRole).c_str());
-            syncChatCommands(cfg, chatId, grantedRole);
+            welcome += buildHelpMessage(cfg, grantedRole, userLid);
+            sendMessage(cfg, chatId, welcome, false, buildStatusKeyboard(cfg, grantedRole, userLid).c_str());
+
+            char uCode[4] = "";
+            getUserLangCode(chatId, uCode, sizeof(uCode));
+            syncChatCommands(cfg, chatId, grantedRole, uCode);
 
             if (ownerId != 0 && ownerId != chatId)
             {
+                const uint8_t ownerLid = getUserLangId(cfg, ownerId);
                 char note[128];
                 snprintf(note, sizeof(note), "ℹ️ %s %s (%s)",
-                         (invRes == InviteResult::Added) ? "Підключено" : "Підвищено до",
-                         label, roleToUk(grantedRole));
+                         I18n::str(ownerLid, (invRes == InviteResult::Added) ? S::START_CONNECTED : S::START_PROMOTED),
+                         label, roleToLabel(grantedRole, ownerLid));
                 sendMessage(cfg, ownerId, String(note), true, nullptr);
             }
             return;
@@ -1844,26 +2079,26 @@ void TelegramBot::handleCommand(const AppSettings &cfg, int64_t chatId, bool isP
 
         if (invRes == InviteResult::AlreadyHigher)
         {
-            sendMessage(cfg, chatId, "ℹ️ У тебе вже є рівний або вищий доступ (роль не змінено).",
-                        false, buildStatusKeyboard(grantedRole).c_str());
+            sendMessage(cfg, chatId, I18n::str(userLid, S::START_ALREADY_HIGHER),
+                        false, buildStatusKeyboard(cfg, grantedRole, userLid).c_str());
             return;
         }
 
         if (invRes == InviteResult::ListFull)
         {
-            sendMessage(cfg, chatId, "⚠️ Досягнуто ліміт користувачів (10). Звернися до адміністратора.", false, nullptr);
+            sendMessage(cfg, chatId, I18n::str(userLid, S::START_LIST_FULL), false, nullptr);
             return;
         }
 
-        // Невірний або протермінований токен
+        // Invalid or expired token
         if (getUserRole(chatId) != TgRole::None)
         {
-            sendMessage(cfg, chatId, "⚠️ Це посилання-запрошення вже недійсне або використане.", false, nullptr);
+            sendMessage(cfg, chatId, I18n::str(userLid, S::START_INV_INVALID), false, nullptr);
         }
         else if (lastDeniedReplyMs_ == 0 || (millis() - lastDeniedReplyMs_) >= DENIED_REPLY_COOLDOWN_MS)
         {
             lastDeniedReplyMs_ = millis();
-            sendMessage(cfg, chatId, "🔒 Доступ закрито. Потрібне актуальне посилання-запрошення від адміністратора.", false, nullptr);
+            sendMessage(cfg, chatId, I18n::str(defaultLang, S::START_DENIED_VALID), false, nullptr);
         }
         return;
     }
@@ -1875,27 +2110,56 @@ void TelegramBot::handleCommand(const AppSettings &cfg, int64_t chatId, bool isP
             (lastDeniedReplyMs_ == 0 || (millis() - lastDeniedReplyMs_) >= DENIED_REPLY_COOLDOWN_MS))
         {
             lastDeniedReplyMs_ = millis();
-            sendMessage(cfg, chatId, "🔒 Доступ закрито. Потрібне посилання-запрошення від адміністратора.", false, nullptr);
+            sendMessage(cfg, chatId, I18n::str(defaultLang, S::START_DENIED), false, nullptr);
         }
         return;
     }
 
+    const uint8_t lid = getUserLangId(cfg, chatId);
+
     if (cmd == "/status")
     {
-        sendMessage(cfg, chatId, buildStatusMessage(cfg), false, buildStatusKeyboard(role).c_str());
+        sendMessage(cfg, chatId, buildStatusMessage(cfg, lid), false, buildStatusKeyboard(cfg, role, lid).c_str());
     }
     else if (cmd == "/today")
     {
-        sendMessage(cfg, chatId, buildTodayMessage(cfg), false);
+        sendMessage(cfg, chatId, buildTodayMessage(cfg, lid), false);
     }
     else if (cmd == "/schedule")
     {
-        static constexpr const char *KB_SCHED =
-            "{\"inline_keyboard\":[["
-            "{\"text\":\"🔄 Оновити\",\"callback_data\":\"sc:day\"},"
-            "{\"text\":\"◀️ Назад\",\"callback_data\":\"st:back\"}"
-            "]]}";
-        sendMessage(cfg, chatId, outage_.buildScheduleText(cfg), false, KB_SCHED);
+        const String kb = buildScheduleKeyboard(lid);
+        sendMessage(cfg, chatId, outage_.buildScheduleText(cfg, lid), false, kb.c_str());
+    }
+    else if (cmd == "/lang")
+    {
+        char curCode[4] = "";
+        getUserLangCode(chatId, curCode, sizeof(curCode));
+
+        if (arg.length() > 0)
+        {
+            String argLow = arg;
+            argLow.toLowerCase();
+            if (argLow == "ua")
+                argLow = "uk";
+
+            if (argLow == "auto")
+            {
+                setUserLangCode(chatId, "");
+                curCode[0] = '\0';
+                syncChatCommands(cfg, chatId, role, curCode);
+            }
+            else if (I18n::isSupported(argLow.c_str()))
+            {
+                setUserLangCode(chatId, argLow.c_str());
+                strlcpy(curCode, argLow.c_str(), sizeof(curCode));
+                syncChatCommands(cfg, chatId, role, curCode);
+            }
+        }
+        const uint8_t nextLid = resolveUserLangId(curCode, defaultLang);
+        sendMessage(cfg, chatId,
+                    buildLangMenuMessage(cfg, curCode, nextLid),
+                    false,
+                    buildLangKeyboard(cfg, curCode, nextLid).c_str());
     }
     else if (cmd == "/leave")
     {
@@ -1903,59 +2167,63 @@ void TelegramBot::handleCommand(const AppSettings &cfg, int64_t chatId, bool isP
         int64_t ownerId = 0;
         if (leaveUser(chatId, leftLabel, sizeof(leftLabel), ownerId))
         {
-            sendMessage(cfg, chatId, "👋 Тебе відписано від сповіщень MUST Inverter Bot.", false, nullptr);
+            sendMessage(cfg, chatId, I18n::str(lid, S::LEAVE_OK), false, nullptr);
             deleteChatCommands(cfg, chatId);
             if (ownerId != 0 && ownerId != chatId)
             {
+                const uint8_t ownerLid = getUserLangId(cfg, ownerId);
                 char note[128];
-                snprintf(note, sizeof(note), "ℹ️ Користувач %s відписався (/leave).", leftLabel);
+                snprintf(note, sizeof(note), I18n::str(ownerLid, S::LEAVE_OWNER_NOTE), leftLabel);
                 sendMessage(cfg, ownerId, String(note), true, nullptr);
             }
         }
         else
         {
-            sendMessage(cfg, chatId, "⚠️ Основний адмін (Owner) не може відписатися. Для скидання використовуй /settings.", false, nullptr);
+            sendMessage(cfg, chatId, I18n::str(lid, S::LEAVE_OWNER_ERR), false, nullptr);
         }
     }
     else if (cmd == "/invite")
     {
         if (!isAdminRole(role))
         {
-            sendMessage(cfg, chatId, "⛔ Створення запрошень доступне лише Admin.", false, nullptr);
+            sendMessage(cfg, chatId, I18n::str(lid, S::ERR_ADMIN_INVITE), false, nullptr);
             return;
         }
         String argLow = arg;
         argLow.toLowerCase();
         if (argLow == "user")
-            sendInviteLink(cfg, chatId, 0, false, TgRole::User);
+            sendInviteLink(cfg, chatId, 0, false, TgRole::User, lid);
         else if (argLow == "admin")
-            sendInviteLink(cfg, chatId, 0, false, TgRole::Admin);
+            sendInviteLink(cfg, chatId, 0, false, TgRole::Admin, lid);
         else
-            sendMessage(cfg, chatId, "➕ Обери тип одноразового посилання (дійсне 15 хв):", false, KB_INVITE_MENU);
+        {
+            const String kb = buildInviteMenuKeyboard(lid);
+            sendMessage(cfg, chatId, I18n::str(lid, S::INV_CHOOSE), false, kb.c_str());
+        }
     }
     else if (cmd == "/users")
     {
         if (!isAdminRole(role))
         {
-            sendMessage(cfg, chatId, "⛔ Список доступу доступний лише Admin.", false, nullptr);
+            sendMessage(cfg, chatId, I18n::str(lid, S::ERR_ADMIN_USERS), false, nullptr);
             return;
         }
         String txt, kb;
-        buildUsersMessageAndKeyboard(role, chatId, txt, kb);
+        buildUsersMessageAndKeyboard(role, chatId, lid, txt, kb);
         sendMessage(cfg, chatId, txt, false, kb.c_str());
     }
     else if (cmd == "/away")
     {
         if (!isAdminRole(role))
         {
-            sendMessage(cfg, chatId, "⛔ Керування режимом «Поза домом» доступне лише адміну.", false, nullptr);
+            sendMessage(cfg, chatId, I18n::str(lid, S::ERR_ADMIN_AWAY), false, nullptr);
             return;
         }
 
         if (arg.length() == 0)
         {
             const AwayRuntimeState st = settings_.getAwayState();
-            sendMessage(cfg, chatId, buildAwayMenuMessage(), false, buildAwayKeyboard(cfg, st).c_str());
+            sendMessage(cfg, chatId, buildAwayMenuMessage(lid), false, buildAwayKeyboard(cfg, st, lid).c_str());
             return;
         }
 
@@ -1984,8 +2252,8 @@ void TelegramBot::handleCommand(const AppSettings &cfg, int64_t chatId, bool isP
             else
             {
                 const AwayRuntimeState st = settings_.getAwayState();
-                sendMessage(cfg, chatId, "⚠️ Вкажи поріг 50–10000 Вт або обери кнопку нижче:",
-                            false, buildAwayKeyboard(cfg, st).c_str());
+                sendMessage(cfg, chatId, I18n::str(lid, S::AWAY_RANGE_HINT),
+                            false, buildAwayKeyboard(cfg, st, lid).c_str());
                 return;
             }
         }
@@ -1996,11 +2264,11 @@ void TelegramBot::handleCommand(const AppSettings &cfg, int64_t chatId, bool isP
         lastAwayFastAlertMs_ = 0;
         const AwayRuntimeState st = settings_.getAwayState();
         lastEffectiveAway_ = st.effectiveAway;
-        sendMessage(cfg, chatId, buildAwayMenuMessage(), false, buildAwayKeyboard(settings_.get(), st).c_str());
+        sendMessage(cfg, chatId, buildAwayMenuMessage(lid), false, buildAwayKeyboard(settings_.get(), st, lid).c_str());
     }
     else if (cmd == "/start" || cmd == "/help")
     {
-        sendMessage(cfg, chatId, buildHelpMessage(cfg, role), false, buildStatusKeyboard(role).c_str());
+        sendMessage(cfg, chatId, buildHelpMessage(cfg, role, lid), false, buildStatusKeyboard(cfg, role, lid).c_str());
     }
 }
 
@@ -2024,7 +2292,7 @@ void TelegramBot::checkAlerts(const AppSettings &cfg)
             else if (!rs485OfflineSent_ && (nowMs - rs485LostSinceMs_) >= RS485_OFFLINE_MS)
             {
                 rs485OfflineSent_ = true;
-                broadcast(cfg, "⚠️ Втрачено звʼязок RS485 з інвертором (>2 хв)!", false);
+                broadcastStr(cfg, false, S::AL_RS485_LOST);
             }
         }
         return;
@@ -2033,7 +2301,7 @@ void TelegramBot::checkAlerts(const AppSettings &cfg)
     if (rs485OfflineSent_)
     {
         rs485OfflineSent_ = false;
-        broadcast(cfg, "✅ Звʼязок RS485 з інвертором відновлено.", silent);
+        broadcastStr(cfg, silent, S::AL_RS485_OK);
     }
     rs485LostSinceMs_ = 0;
 
@@ -2064,56 +2332,70 @@ void TelegramBot::checkAlerts(const AppSettings &cfg)
         confirmedOnBatt_ = s.onBattery;
         if (s.onBattery)
         {
-            String msg = "⚡ Зникло світло (перехід на АКБ)\n";
-            char buf[160];
-            if (t.bmsValid && t.bmsSoc >= 0)
-                snprintf(buf, sizeof(buf), "🔋 Заряд: %d%% (%.1f В)\n", t.bmsSoc, t.batteryVoltage);
-            else
-                snprintf(buf, sizeof(buf), "🔋 Напруга АКБ: %.1f В\n", t.batteryVoltage);
-            msg += buf;
-            snprintf(buf, sizeof(buf), "🏠 Навантаження: %d Вт (%u%%)", t.loadPowerW, t.loadPercent);
-            msg += buf;
-            if (s.estDirection < 0 && s.estMinutes > 0)
-            {
-                msg += "\n⏳ Прогноз: ~" + fmtDuration(static_cast<uint32_t>(s.estMinutes) * 60) +
-                       fmtEtaClock(s.estEtaEpoch);
-            }
+            broadcastByLang(cfg, silent, [&](uint8_t lid, String &msg, String &)
+                            {
+                msg = I18n::str(lid, S::AL_PWR_LOST);
+                char buf[160];
+                if (t.bmsValid && t.bmsSoc >= 0)
+                    snprintf(buf, sizeof(buf), I18n::str(lid, S::AL_BATT_SOC),
+                             static_cast<int>(t.bmsSoc), t.batteryVoltage);
+                else
+                    snprintf(buf, sizeof(buf), I18n::str(lid, S::AL_BATT_V), t.batteryVoltage);
+                msg += buf;
+                msg += '\n';
 
-            if (out.valid && out.scheduledOffNow && out.nextEventEpoch > 0)
-            {
-                msg += "\n📅 За графіком світло о " + fmtClockHm(out.nextEventEpoch);
-                if (s.estDirection < 0 && s.estEtaEpoch > 0 && (s.estEtaEpoch + 900UL) < out.nextEventEpoch)
+                snprintf(buf, sizeof(buf), I18n::str(lid, S::AL_LOAD),
+                         static_cast<int>(t.loadPowerW), static_cast<unsigned>(t.loadPercent));
+                msg += buf;
+
+                if (s.estDirection < 0 && s.estMinutes > 0)
                 {
-                    msg += "\n⚠️ АКБ може сісти на ~" + fmtDuration(out.nextEventEpoch - s.estEtaEpoch) + " раніше";
+                    msg += I18n::str(lid, S::AL_EST_PREFIX);
+                    msg += fmtDuration(static_cast<uint32_t>(s.estMinutes) * 60, lid);
+                    msg += fmtEtaClock(s.estEtaEpoch, lid);
                 }
-            }
-
-            broadcast(cfg, msg, silent);
+                if (out.valid && out.scheduledOffNow && out.nextEventEpoch > 0)
+                {
+                    snprintf(buf, sizeof(buf), I18n::str(lid, S::AL_SCHED_ON), fmtClockHm(out.nextEventEpoch).c_str());
+                    msg += buf;
+                    if (s.estDirection < 0 && s.estEtaEpoch > 0 && (s.estEtaEpoch + 900UL) < out.nextEventEpoch)
+                    {
+                        snprintf(buf, sizeof(buf), I18n::str(lid, S::AL_BATT_SHORT),
+                                 fmtDuration(out.nextEventEpoch - s.estEtaEpoch, lid).c_str());
+                        msg += buf;
+                    }
+                } });
         }
         else
         {
-            String msg = "✅ Світло зʼявилося!\n";
-            msg += "⏱ Без світла: " + fmtDuration(s.lastOutageSec) + "\n";
-            char buf[160];
-            if (t.bmsValid && t.bmsSoc >= 0)
-                snprintf(buf, sizeof(buf), "🔋 Заряд: %d%% (%.1f В)", t.bmsSoc, t.batteryVoltage);
-            else
-                snprintf(buf, sizeof(buf), "🔋 Напруга АКБ: %.1f В", t.batteryVoltage);
-            msg += buf;
-            if (s.lastOutageDisWh > 5.0f)
-            {
-                snprintf(buf, sizeof(buf), "\n📉 Витрачено з АКБ: ~%.2f кВт·год", s.lastOutageDisWh / 1000.0f);
-                msg += buf;
-            }
+            broadcastByLang(cfg, silent, [&](uint8_t lid, String &msg, String &)
+                            {
+                msg = I18n::str(lid, S::AL_PWR_RESTORED);
+                msg += I18n::str(lid, S::AL_OUTAGE_DUR);
+                msg += fmtDuration(s.lastOutageSec, lid);
+                msg += '\n';
 
-            if (out.valid && !out.scheduledOffNow && out.nextEventEpoch > 0)
-            {
-                msg += "\n📅 Наступне відключення: " + fmtClockHm(out.nextEventEpoch);
-                if (out.nextEventEndEpoch > out.nextEventEpoch)
-                    msg += "–" + fmtClockHm(out.nextEventEndEpoch);
-            }
-            
-            broadcast(cfg, msg, silent);
+                char buf[160];
+                if (t.bmsValid && t.bmsSoc >= 0)
+                    snprintf(buf, sizeof(buf), I18n::str(lid, S::AL_BATT_SOC),
+                             static_cast<int>(t.bmsSoc), t.batteryVoltage);
+                else
+                    snprintf(buf, sizeof(buf), I18n::str(lid, S::AL_BATT_V), t.batteryVoltage);
+                msg += buf;
+
+                if (s.lastOutageDisWh > 5.0f)
+                {
+                    snprintf(buf, sizeof(buf), I18n::str(lid, S::AL_USED_BATT), s.lastOutageDisWh / 1000.0f);
+                    msg += buf;
+                }
+                if (out.valid && !out.scheduledOffNow && out.nextEventEpoch > 0)
+                {
+                    String range = fmtClockHm(out.nextEventEpoch);
+                    if (out.nextEventEndEpoch > out.nextEventEpoch)
+                        range += "–" + fmtClockHm(out.nextEventEndEpoch);
+                    snprintf(buf, sizeof(buf), I18n::str(lid, S::AL_NEXT_OUTAGE), range.c_str());
+                    msg += buf;
+                } });
         }
     }
 
@@ -2130,14 +2412,21 @@ void TelegramBot::checkAlerts(const AppSettings &cfg)
             {
                 lastWarnedOutageEpoch_ = out.nextEventEpoch;
                 const uint32_t remMin = (out.nextEventEpoch - nowEp + 59) / 60;
-                String msg = "⏳ За графіком (черга " + String(out.queue) + ") світло вимкнуть через ~" +
-                             String(remMin) + " хв (" + fmtClockHm(out.nextEventEpoch);
+                String range = fmtClockHm(out.nextEventEpoch);
                 if (out.nextEventEndEpoch > out.nextEventEpoch)
-                    msg += "–" + fmtClockHm(out.nextEventEndEpoch);
-                msg += ")";
-                if (t.bmsValid && t.bmsSoc >= 0)
-                    msg += "\n🔋 Заряд АКБ: " + String(t.bmsSoc) + "%";
-                broadcast(cfg, msg, silent);
+                    range += "–" + fmtClockHm(out.nextEventEndEpoch);
+
+                broadcastByLang(cfg, silent, [&](uint8_t lid, String &msg, String &)
+                                {
+                    char buf[200];
+                    snprintf(buf, sizeof(buf), I18n::str(lid, S::AL_PRE_OUTAGE),
+                             out.queue, static_cast<unsigned long>(remMin), range.c_str());
+                    msg = buf;
+                    if (t.bmsValid && t.bmsSoc >= 0)
+                    {
+                        snprintf(buf, sizeof(buf), I18n::str(lid, S::AL_BATT_SOC_SHORT), static_cast<int>(t.bmsSoc));
+                        msg += buf;
+                    } });
             }
         }
     }
@@ -2153,7 +2442,7 @@ void TelegramBot::checkAlerts(const AppSettings &cfg)
         else if (wasDischarged_ && soc >= 100 && !confirmedOnBatt_)
         {
             wasDischarged_ = false;
-            broadcast(cfg, "🔋 Батарея повністю заряджена (100%)", silent);
+            broadcastStr(cfg, silent, S::AL_BATT_FULL);
         }
 
         if (cfg.tgLowSoc2 > 0)
@@ -2162,11 +2451,12 @@ void TelegramBot::checkAlerts(const AppSettings &cfg)
             {
                 lowSoc2Sent_ = true;
                 lowSoc1Sent_ = true;
-                char buf[160];
-                snprintf(buf, sizeof(buf),
-                         "🚨 КРИТИЧНИЙ ЗАРЯД АКБ: %u%% (%.1f В)\n🏠 Навантаження: %d Вт",
-                         soc, t.batteryVoltage, t.loadPowerW);
-                broadcast(cfg, String(buf), false);
+                broadcastByLang(cfg, false, [&](uint8_t lid, String &msg, String &)
+                                {
+                    char buf[180];
+                    snprintf(buf, sizeof(buf), I18n::str(lid, S::AL_CRIT_SOC),
+                             static_cast<unsigned>(soc), t.batteryVoltage, static_cast<int>(t.loadPowerW));
+                    msg = buf; });
             }
             else if (lowSoc2Sent_ && soc >= cfg.tgLowSoc2 + SOC_HYSTERESIS)
             {
@@ -2179,17 +2469,18 @@ void TelegramBot::checkAlerts(const AppSettings &cfg)
             if (!lowSoc1Sent_ && soc <= cfg.tgLowSoc1)
             {
                 lowSoc1Sent_ = true;
-                char buf[160];
-                snprintf(buf, sizeof(buf),
-                         "🪫 Низький заряд АКБ: %u%% (%.1f В)\n🏠 Навантаження: %d Вт",
-                         soc, t.batteryVoltage, t.loadPowerW);
-                String msg(buf);
-                if (s.estDirection < 0 && s.estMinutes > 0)
-                {
-                    msg += "\n⏳ Прогноз: ~" + fmtDuration(static_cast<uint32_t>(s.estMinutes) * 60) +
-                           fmtEtaClock(s.estEtaEpoch);
-                }
-                broadcast(cfg, msg, silent);
+                broadcastByLang(cfg, silent, [&](uint8_t lid, String &msg, String &)
+                                {
+                    char buf[180];
+                    snprintf(buf, sizeof(buf), I18n::str(lid, S::AL_LOW_SOC),
+                             static_cast<unsigned>(soc), t.batteryVoltage, static_cast<int>(t.loadPowerW));
+                    msg = buf;
+                    if (s.estDirection < 0 && s.estMinutes > 0)
+                    {
+                        msg += I18n::str(lid, S::AL_EST_PREFIX);
+                        msg += fmtDuration(static_cast<uint32_t>(s.estMinutes) * 60, lid);
+                        msg += fmtEtaClock(s.estEtaEpoch, lid);
+                    } });
             }
             else if (lowSoc1Sent_ && soc >= cfg.tgLowSoc1 + SOC_HYSTERESIS)
             {
@@ -2205,17 +2496,20 @@ void TelegramBot::checkAlerts(const AppSettings &cfg)
         {
             memcpy(lastErrMask_, t.errorMask, sizeof(lastErrMask_));
             faultActive_ = true;
-            char buf[128];
-            snprintf(buf, sizeof(buf),
-                     "🚨 АВАРІЯ ІНВЕРТОРА!\nКоди: 0x%04X 0x%04X 0x%04X",
-                     t.errorMask[0], t.errorMask[1], t.errorMask[2]);
-            broadcast(cfg, String(buf), false);
+            broadcastByLang(cfg, false, [&](uint8_t lid, String &msg, String &)
+                            {
+                char buf[160];
+                snprintf(buf, sizeof(buf), I18n::str(lid, S::AL_FAULT),
+                         static_cast<unsigned>(t.errorMask[0]),
+                         static_cast<unsigned>(t.errorMask[1]),
+                         static_cast<unsigned>(t.errorMask[2]));
+                msg = buf; });
         }
         else if (!hasErr && faultActive_)
         {
             memset(lastErrMask_, 0, sizeof(lastErrMask_));
             faultActive_ = false;
-            broadcast(cfg, "✅ Аварії інвертора знято.", silent);
+            broadcastStr(cfg, silent, S::AL_FAULT_CLEAR);
         }
     }
 
@@ -2223,11 +2517,12 @@ void TelegramBot::checkAlerts(const AppSettings &cfg)
     if (!overheatSent_ && (maxRadC >= OVERHEAT_RAD_C || t.transformerTempC >= OVERHEAT_TR_C))
     {
         overheatSent_ = true;
-        char buf[144];
-        snprintf(buf, sizeof(buf),
-                 "🔥 Перегрів інвертора!\nРадіатор: %d°C | Трансформатор: %d°C\n🏠 Навантаження: %d Вт",
-                 maxRadC, t.transformerTempC, t.loadPowerW);
-        broadcast(cfg, String(buf), false);
+        broadcastByLang(cfg, false, [&](uint8_t lid, String &msg, String &)
+                        {
+            char buf[180];
+            snprintf(buf, sizeof(buf), I18n::str(lid, S::AL_OVERHEAT),
+                     static_cast<int>(maxRadC), static_cast<int>(t.transformerTempC), static_cast<int>(t.loadPowerW));
+            msg = buf; });
     }
     else if (overheatSent_ && maxRadC <= (OVERHEAT_RAD_C - 5) && t.transformerTempC <= (OVERHEAT_TR_C - 5))
     {
@@ -2244,11 +2539,12 @@ void TelegramBot::checkAlerts(const AppSettings &cfg)
                  (lastOverloadMsgMs_ == 0 || (nowMs - lastOverloadMsgMs_) >= OVERLOAD_COOLDOWN_MS))
         {
             lastOverloadMsgMs_ = nowMs;
-            char buf[144];
-            snprintf(buf, sizeof(buf),
-                     "⚠️ Високе навантаження інвертора: %u%% (%d Вт)!",
-                     t.loadPercent, t.loadPowerW);
-            broadcast(cfg, String(buf), false);
+            broadcastByLang(cfg, false, [&](uint8_t lid, String &msg, String &)
+                            {
+                char buf[160];
+                snprintf(buf, sizeof(buf), I18n::str(lid, S::AL_OVERLOAD),
+                         static_cast<unsigned>(t.loadPercent), static_cast<int>(t.loadPowerW));
+                msg = buf; });
         }
     }
     else if (t.loadPercent < 75)
@@ -2265,29 +2561,32 @@ void TelegramBot::checkAlerts(const AppSettings &cfg)
         lastAwayFastAlertMs_ = 0;
         if (away.autoEnabled && away.overrideMode == AwayOverride::None)
         {
-            char buf[220];
             if (away.effectiveAway)
             {
-                snprintf(buf, sizeof(buf),
-                         "🚪 Авторежим «Поза домом» УВІМК\nПоріг: >%u Вт / %u хв",
-                         static_cast<unsigned>(away.maxLoadW),
-                         static_cast<unsigned>(away.delayMin));
-                broadcast(cfg, String(buf), true, buildAwayQuickKeyboard(cfg, away, false).c_str());
+                broadcastByLang(cfg, true, [&](uint8_t lid, String &msg, String &kb)
+                                {
+                    char buf[220];
+                    snprintf(buf, sizeof(buf), I18n::str(lid, S::AL_AWAY_AUTO_ON),
+                             static_cast<unsigned>(away.maxLoadW), static_cast<unsigned>(away.delayMin));
+                    msg = buf;
+                    kb = buildAwayQuickKeyboard(cfg, away, false, lid); });
             }
             else
             {
-                broadcast(cfg, "🏠 Авторежим «Поза домом» ВИМК (повернення додому)", true);
+                broadcastStr(cfg, true, S::AL_AWAY_AUTO_OFF);
             }
         }
     }
 
     if (away.effectiveAway)
     {
-        char battBuf[32];
-        if (t.bmsValid && t.bmsSoc >= 0)
-            snprintf(battBuf, sizeof(battBuf), "%d%%", t.bmsSoc);
-        else
-            snprintf(battBuf, sizeof(battBuf), "%.1f В", t.batteryVoltage);
+        auto formatBatt = [&](uint8_t lid, char *buf, size_t len)
+        {
+            if (t.bmsValid && t.bmsSoc >= 0)
+                snprintf(buf, len, "%d%%", static_cast<int>(t.bmsSoc));
+            else
+                snprintf(buf, len, I18n::str(lid, S::UNIT_V_FMT), t.batteryVoltage);
+        };
 
         // Parallel emergency high-load watchdog (e.g., >1500 W for 1 min)
         if (away.fastLoadW > 0 && away.fastLoadW > away.maxLoadW)
@@ -2307,18 +2606,19 @@ void TelegramBot::checkAlerts(const AppSettings &cfg)
                         lastAwayFastAlertMs_ = nowMs;
                         lastAwayAlertMs_ = nowMs; // Avoid duplicate normal alert right after emergency
                         const uint32_t heldSec = (nowMs - awayFastSinceMs_) / 1000;
-                        char buf[260];
-                        snprintf(buf, sizeof(buf),
-                                 "🚨 ВИСОКЕ НАВАНТАЖЕННЯ ПОЗА ДОМОМ!\n"
-                                 "🏠 Навантаження: %d Вт (екстр. поріг: >%u Вт)\n"
-                                 "⏱ Тримається: %s\n"
-                                 "🔋 АКБ: %s | %s",
-                                 t.loadPowerW,
-                                 static_cast<unsigned>(away.fastLoadW),
-                                 fmtDuration(heldSec).c_str(),
-                                 battBuf,
-                                 confirmedOnBatt_ ? "Від батареї" : "Від мережі");
-                        broadcast(cfg, String(buf), false, buildAwayQuickKeyboard(cfg, away, true).c_str());
+                        broadcastByLang(cfg, false, [&](uint8_t lid, String &msg, String &kb)
+                                        {
+                            char battBuf[32];
+                            formatBatt(lid, battBuf, sizeof(battBuf));
+                            char buf[384];
+                            snprintf(buf, sizeof(buf), I18n::str(lid, S::AL_AWAY_EMERG),
+                                     static_cast<int>(t.loadPowerW),
+                                     static_cast<unsigned>(away.fastLoadW),
+                                     fmtDuration(heldSec, lid).c_str(),
+                                     battBuf,
+                                     I18n::str(lid, confirmedOnBatt_ ? S::STATE_ON_BATT : S::STATE_ON_GRID));
+                            msg = buf;
+                            kb = buildAwayQuickKeyboard(cfg, away, true, lid); });
                     }
                 }
             }
@@ -2347,18 +2647,19 @@ void TelegramBot::checkAlerts(const AppSettings &cfg)
                 {
                     lastAwayAlertMs_ = nowMs;
                     const uint32_t heldSec = (nowMs - awayHighSinceMs_) / 1000;
-                    char buf[240];
-                    snprintf(buf, sizeof(buf),
-                             "🚪 Поза домом: підвищене навантаження\n"
-                             "🏠 Навантаження: %d Вт (поріг: >%u Вт)\n"
-                             "⏱ Тримається: %s\n"
-                             "🔋 АКБ: %s | %s",
-                             t.loadPowerW,
-                             static_cast<unsigned>(away.maxLoadW),
-                             fmtDuration(heldSec).c_str(),
-                             battBuf,
-                             confirmedOnBatt_ ? "Від батареї" : "Від мережі");
-                    broadcast(cfg, String(buf), false, buildAwayQuickKeyboard(cfg, away, false).c_str());
+                    broadcastByLang(cfg, false, [&](uint8_t lid, String &msg, String &kb)
+                                    {
+                        char battBuf[32];
+                        formatBatt(lid, battBuf, sizeof(battBuf));
+                        char buf[384];
+                        snprintf(buf, sizeof(buf), I18n::str(lid, S::AL_AWAY_HIGH),
+                                 static_cast<int>(t.loadPowerW),
+                                 static_cast<unsigned>(away.maxLoadW),
+                                 fmtDuration(heldSec, lid).c_str(),
+                                 battBuf,
+                                 I18n::str(lid, confirmedOnBatt_ ? S::STATE_ON_BATT : S::STATE_ON_GRID));
+                        msg = buf;
+                        kb = buildAwayQuickKeyboard(cfg, away, false, lid); });
                 }
             }
         }
@@ -2376,32 +2677,29 @@ void TelegramBot::checkAlerts(const AppSettings &cfg)
     }
 }
 
-String TelegramBot::buildAwayMenuMessage() const
+String TelegramBot::buildAwayMenuMessage(uint8_t langId) const
 {
     const AwayRuntimeState st = settings_.getAwayState();
-    const char *srcStr = "ручний";
+    S srcId = S::AWAY_SRC_MANUAL;
     if (st.autoEnabled)
     {
         if (st.overrideMode == AwayOverride::ForceOn)
-            srcStr = "авто (ручн. УВІМК до зміни статусу)";
+            srcId = S::AWAY_SRC_FORCE_ON;
         else if (st.overrideMode == AwayOverride::ForceOff)
-            srcStr = "авто (ручн. ВИМК до зміни статусу)";
+            srcId = S::AWAY_SRC_FORCE_OFF;
+        else if (st.presenceKnown)
+            srcId = st.presenceHome ? S::AWAY_SRC_HOME : S::AWAY_SRC_AWAY;
         else
-            srcStr = st.presenceKnown ? (st.presenceHome ? "авто (вдома)" : "авто (поза домом)")
-                                      : "авто (очікування сигналу роутера)";
+            srcId = S::AWAY_SRC_WAIT;
     }
 
-    char buf[400];
+    char buf[512];
     if (st.fastLoadW > 0 && st.fastLoadW > st.maxLoadW)
     {
-        snprintf(buf, sizeof(buf),
-                 "%s Режим «Поза домом»: %s\n"
-                 "📡 Керування: %s\n"
-                 "⚡ Основний поріг: >%u Вт довше %u хв\n"
-                 "🚨 Екстрений поріг: >%u Вт довше %u хв",
+        snprintf(buf, sizeof(buf), I18n::str(langId, S::AWAY_MENU_FULL),
                  st.effectiveAway ? "🚪" : "🏠",
-                 st.effectiveAway ? "УВІМКНЕНО" : "ВИМКНЕНО",
-                 srcStr,
+                 I18n::str(langId, st.effectiveAway ? S::WORD_ON : S::WORD_OFF),
+                 I18n::str(langId, srcId),
                  static_cast<unsigned>(st.maxLoadW),
                  static_cast<unsigned>(st.delayMin),
                  static_cast<unsigned>(st.fastLoadW),
@@ -2409,172 +2707,195 @@ String TelegramBot::buildAwayMenuMessage() const
     }
     else
     {
-        snprintf(buf, sizeof(buf),
-                 "%s Режим «Поза домом»: %s\n"
-                 "📡 Керування: %s\n"
-                 "⚡ Поріг тривоги: >%u Вт довше %u хв",
+        snprintf(buf, sizeof(buf), I18n::str(langId, S::AWAY_MENU_BASIC),
                  st.effectiveAway ? "🚪" : "🏠",
-                 st.effectiveAway ? "УВІМКНЕНО" : "ВИМКНЕНО",
-                 srcStr,
+                 I18n::str(langId, st.effectiveAway ? S::WORD_ON : S::WORD_OFF),
+                 I18n::str(langId, srcId),
                  static_cast<unsigned>(st.maxLoadW),
                  static_cast<unsigned>(st.delayMin));
     }
     return String(buf);
 }
 
-String TelegramBot::buildStatusMessage(const AppSettings &cfg) const
+String TelegramBot::buildLangMenuMessage(const AppSettings &cfg, const char *curLangCode, uint8_t langId) const
+{
+    char curBuf[64];
+    if (!curLangCode || curLangCode[0] == '\0')
+    {
+        const I18n::LangMeta &devMeta = I18n::langMeta(I18n::resolveLangId(cfg.lang));
+        snprintf(curBuf, sizeof(curBuf), I18n::str(langId, S::LANG_AUTO_LABEL), devMeta.name);
+    }
+    else
+    {
+        const I18n::LangMeta &m = I18n::langMeta(I18n::resolveLangId(curLangCode));
+        if (m.flag && m.flag[0] != '\0')
+            snprintf(curBuf, sizeof(curBuf), "%s %s", m.flag, m.name);
+        else
+            strlcpy(curBuf, m.name, sizeof(curBuf));
+    }
+
+    char buf[256];
+    snprintf(buf, sizeof(buf), I18n::str(langId, S::LANG_MENU), curBuf);
+    return String(buf);
+}
+
+String TelegramBot::buildStatusMessage(const AppSettings &cfg, uint8_t langId) const
 {
     const InverterTelemetry t = inverter_.getSnapshot();
     const TrackerSnapshot s = inverter_.getTrackerSnapshot();
 
     if (!t.valid)
-        return "⚠️ Немає звʼязку з інвертором по RS485.";
+        return I18n::str(langId, S::ST_NO_RS485);
 
     String out;
-    out.reserve(400);
+    out.reserve(512);
     char buf[160];
 
-    const char *modeIcon = s.onBattery ? "🟡 Від батареї" : "🟢 Від мережі";
-    snprintf(buf, sizeof(buf), "%s (%s)\n", modeIcon, fmtDuration(s.modeDurationSec).c_str());
+    snprintf(buf, sizeof(buf), "%s (%s)\n",
+             I18n::str(langId, s.onBattery ? S::ST_ON_BATT : S::ST_ON_GRID),
+             fmtDuration(s.modeDurationSec, langId).c_str());
     out += buf;
 
-    const char *battDir = (t.batteryPowerW > 15) ? "заряд" : (t.batteryPowerW < -15 ? "розряд" : "очік.");
+    const S dirId = (t.batteryPowerW > 15) ? S::ST_DIR_CHG
+                                           : (t.batteryPowerW < -15 ? S::ST_DIR_DIS : S::ST_DIR_IDLE);
     const int absBattW = (t.batteryPowerW < 0) ? -t.batteryPowerW : t.batteryPowerW;
     if (t.bmsValid && t.bmsSoc >= 0)
-        snprintf(buf, sizeof(buf), "🔋 АКБ: %d%% | %.1f В | %s %d Вт\n", t.bmsSoc, t.batteryVoltage, battDir, absBattW);
+        snprintf(buf, sizeof(buf), I18n::str(langId, S::ST_BATT_SOC),
+                 static_cast<int>(t.bmsSoc), t.batteryVoltage, I18n::str(langId, dirId), absBattW);
     else
-        snprintf(buf, sizeof(buf), "🔋 АКБ: %.1f В | %s %d Вт\n", t.batteryVoltage, battDir, absBattW);
+        snprintf(buf, sizeof(buf), I18n::str(langId, S::ST_BATT_V),
+                 t.batteryVoltage, I18n::str(langId, dirId), absBattW);
     out += buf;
 
     if (s.estDirection < 0 && s.estMinutes > 0)
     {
-        out += "⏳ Залишилось: ~" + fmtDuration(static_cast<uint32_t>(s.estMinutes) * 60) +
-               fmtEtaClock(s.estEtaEpoch) + "\n";
+        out += I18n::str(langId, S::ST_REM_PREFIX);
+        out += fmtDuration(static_cast<uint32_t>(s.estMinutes) * 60, langId);
+        out += fmtEtaClock(s.estEtaEpoch, langId);
+        out += '\n';
     }
     else if (s.estDirection > 0 && s.estMinutes > 0)
     {
-        out += "⏳ До 100%: ~" + fmtDuration(static_cast<uint32_t>(s.estMinutes) * 60) +
-               fmtEtaClock(s.estEtaEpoch) + "\n";
+        out += I18n::str(langId, S::ST_CHG_PREFIX);
+        out += fmtDuration(static_cast<uint32_t>(s.estMinutes) * 60, langId);
+        out += fmtEtaClock(s.estEtaEpoch, langId);
+        out += '\n';
     }
 
-    snprintf(buf, sizeof(buf), "🏠 Навантаження: %d Вт (%u%%)\n", t.loadPowerW, t.loadPercent);
+    snprintf(buf, sizeof(buf), I18n::str(langId, S::ST_LOAD),
+             static_cast<int>(t.loadPowerW), static_cast<unsigned>(t.loadPercent));
     out += buf;
 
     const int gridDrawW = (t.gridPowerW < 0) ? -t.gridPowerW : 0;
-    snprintf(buf, sizeof(buf), "🔌 Мережа: %.1f В | %d Вт\n", t.gridVoltage, gridDrawW);
+    snprintf(buf, sizeof(buf), I18n::str(langId, S::ST_GRID), t.gridVoltage, gridDrawW);
     out += buf;
 
     const int16_t maxRadC = (t.acRadiatorTempC > t.dcRadiatorTempC) ? t.acRadiatorTempC : t.dcRadiatorTempC;
-    snprintf(buf, sizeof(buf), "🌡 Температура: %d°C (Тр: %d°C)\n", maxRadC, t.transformerTempC);
+    snprintf(buf, sizeof(buf), I18n::str(langId, S::ST_TEMP),
+             static_cast<int>(maxRadC), static_cast<int>(t.transformerTempC));
     out += buf;
 
     const AwayRuntimeState away = settings_.getAwayState();
     if (away.effectiveAway)
     {
-        snprintf(buf, sizeof(buf), "🚪 Поза домом: УВІМК%s (>%u Вт / %u хв)",
-                 away.autoEnabled ? (away.overrideMode == AwayOverride::ForceOn ? " [ручн.]" : " [авто]") : "",
-                 away.maxLoadW, away.delayMin);
+        const char *tag = away.autoEnabled
+                              ? I18n::str(langId, (away.overrideMode == AwayOverride::ForceOn) ? S::TAG_MANUAL : S::TAG_AUTO)
+                              : "";
+        snprintf(buf, sizeof(buf), I18n::str(langId, S::ST_AWAY_ON),
+                 tag, static_cast<unsigned>(away.maxLoadW), static_cast<unsigned>(away.delayMin));
     }
     else
     {
-        snprintf(buf, sizeof(buf), "🏠 Вдома%s",
-                 away.autoEnabled ? (away.overrideMode == AwayOverride::ForceOff ? " [ручн.]" : " [авто]") : "");
+        const char *tag = away.autoEnabled
+                              ? I18n::str(langId, (away.overrideMode == AwayOverride::ForceOff) ? S::TAG_MANUAL : S::TAG_AUTO)
+                              : "";
+        snprintf(buf, sizeof(buf), I18n::str(langId, S::ST_HOME), tag);
     }
     out += buf;
+
     const OutageSummary sched = outage_.getSummary(cfg);
     if (sched.valid && sched.nextEventEpoch > 0)
     {
         if (s.onBattery && sched.scheduledOffNow)
         {
-            out += "\n📅 За графіком світло о " + fmtClockHm(sched.nextEventEpoch);
+            snprintf(buf, sizeof(buf), I18n::str(langId, S::AL_SCHED_ON), fmtClockHm(sched.nextEventEpoch).c_str());
+            out += buf;
             if (s.estDirection < 0 && s.estEtaEpoch > 0 && (s.estEtaEpoch + 900UL) < sched.nextEventEpoch)
             {
-                out += "\n⚠️ АКБ може сісти на ~" + fmtDuration(sched.nextEventEpoch - s.estEtaEpoch) + " раніше";
+                snprintf(buf, sizeof(buf), I18n::str(langId, S::AL_BATT_SHORT),
+                         fmtDuration(sched.nextEventEpoch - s.estEtaEpoch, langId).c_str());
+                out += buf;
             }
         }
         else if (!s.onBattery && !sched.scheduledOffNow)
         {
-            out += "\n📅 Наступне відключення: " + fmtClockHm(sched.nextEventEpoch);
+            String range = fmtClockHm(sched.nextEventEpoch);
             if (sched.nextEventEndEpoch > sched.nextEventEpoch)
-                out += "–" + fmtClockHm(sched.nextEventEndEpoch);
+                range += "–" + fmtClockHm(sched.nextEventEndEpoch);
+            snprintf(buf, sizeof(buf), I18n::str(langId, S::AL_NEXT_OUTAGE), range.c_str());
+            out += buf;
         }
     }
     return out;
 }
 
-String TelegramBot::buildTodayMessage(const AppSettings &cfg) const
+String TelegramBot::buildTodayMessage(const AppSettings &cfg, uint8_t langId) const
 {
     const TrackerSnapshot s = inverter_.getTrackerSnapshot();
     const DailyRecord &r = s.today;
 
-    String out = "📊 Статистика за сьогодні:\n";
+    String out = I18n::str(langId, S::TODAY_HDR);
     char buf[160];
 
-    snprintf(buf, sizeof(buf), "🏠 Всього (дім): %.2f кВт·год\n", r.loadWh / 1000.0f);
+    snprintf(buf, sizeof(buf), I18n::str(langId, S::TODAY_LOAD), r.loadWh / 1000.0f);
     out += buf;
 
     if (r.gridNightWh > 5.0f)
-    {
-        snprintf(buf, sizeof(buf), "🔌 З мережі: %.2f кВт·год (ніч: %.2f)\n",
+        snprintf(buf, sizeof(buf), I18n::str(langId, S::TODAY_GRID_NIGHT),
                  r.gridImportWh / 1000.0f, r.gridNightWh / 1000.0f);
-    }
     else
-    {
-        snprintf(buf, sizeof(buf), "🔌 З мережі: %.2f кВт·год\n", r.gridImportWh / 1000.0f);
-    }
+        snprintf(buf, sizeof(buf), I18n::str(langId, S::TODAY_GRID), r.gridImportWh / 1000.0f);
     out += buf;
 
-    snprintf(buf, sizeof(buf), "🔋 Від АКБ: %.2f кВт·год (заряд: %.2f)\n",
+    snprintf(buf, sizeof(buf), I18n::str(langId, S::TODAY_BATT),
              r.battDischargeWh / 1000.0f, r.battChargeWh / 1000.0f);
     out += buf;
 
-    out += "⏱ Без світла: " + (r.onBatterySec >= 60 ? fmtDuration(r.onBatterySec) : String("0 хв"));
+    out += I18n::str(langId, S::TODAY_OFF_PREFIX);
+    out += (r.onBatterySec >= 60) ? fmtDuration(r.onBatterySec, langId) : String(I18n::str(langId, S::TODAY_ZERO_MIN));
 
     if (s.tariffActive)
     {
-        snprintf(buf, sizeof(buf), "\n💰 Вартість: ~%.2f", s.todayCost);
+        snprintf(buf, sizeof(buf), I18n::str(langId, S::TODAY_COST), s.todayCost);
         out += buf;
     }
     return out;
 }
 
-String TelegramBot::buildHelpMessage(const AppSettings &cfg, TgRole role) const
+String TelegramBot::buildHelpMessage(const AppSettings &cfg, TgRole role, uint8_t langId) const
 {
     const AwayRuntimeState away = settings_.getAwayState();
-    char buf[768];
+    char buf[1024];
     if (isAdminRole(role))
     {
-        snprintf(buf, sizeof(buf),
-                 "🤖 MUST Inverter Bot (%s %s)\n\n"
-                 "/status — стан інвертора (з кнопками)\n"
-                 "/today — підсумок енергії та вартості\n"
-                 "/away — режим «Поза домом»\n"
-                 "/invite — посилання-запрошення\n"
-                 "/users — список доступу та видалення\n"
-                 "/leave — відписатися (окрім Власника)\n\n"
-                 "Налаштування:\n"
-                 "• Поріг АКБ: %u%% / %u%%\n"
-                 "• Тихі години: %02u:00–%02u:00\n"
-                 "• Поза домом: %s (>%u Вт, %u хв)",
-                 roleIcon(role), roleToUk(role),
-                 cfg.tgLowSoc1, cfg.tgLowSoc2,
-                 cfg.tgQuietStart, cfg.tgQuietEnd,
-                 away.effectiveAway ? "УВІМК" : "вимк",
-                 away.maxLoadW, away.delayMin);
+        snprintf(buf, sizeof(buf), I18n::str(langId, S::HELP_ADMIN),
+                 roleIcon(role), roleToLabel(role, langId),
+                 static_cast<unsigned>(cfg.tgLowSoc1),
+                 static_cast<unsigned>(cfg.tgLowSoc2),
+                 static_cast<unsigned>(cfg.tgQuietStart),
+                 static_cast<unsigned>(cfg.tgQuietEnd),
+                 I18n::str(langId, away.effectiveAway ? S::WORD_ON_SHORT : S::WORD_OFF_SHORT),
+                 static_cast<unsigned>(away.maxLoadW),
+                 static_cast<unsigned>(away.delayMin));
     }
     else
     {
-        snprintf(buf, sizeof(buf),
-                 "🤖 MUST Inverter Bot (%s %s)\n\n"
-                 "/status — стан інвертора\n"
-                 "/today — підсумок енергії та вартості\n"
-                 "/leave — відписатися від сповіщень\n\n"
-                 "Сповіщення:\n"
-                 "• Поріг АКБ: %u%% / %u%%\n"
-                 "• Тихі години: %02u:00–%02u:00",
-                 roleIcon(role), roleToUk(role),
-                 cfg.tgLowSoc1, cfg.tgLowSoc2,
-                 cfg.tgQuietStart, cfg.tgQuietEnd);
+        snprintf(buf, sizeof(buf), I18n::str(langId, S::HELP_USER),
+                 roleIcon(role), roleToLabel(role, langId),
+                 static_cast<unsigned>(cfg.tgLowSoc1),
+                 static_cast<unsigned>(cfg.tgLowSoc2),
+                 static_cast<unsigned>(cfg.tgQuietStart),
+                 static_cast<unsigned>(cfg.tgQuietEnd));
     }
     return String(buf);
 }

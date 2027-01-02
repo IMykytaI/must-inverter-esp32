@@ -76,6 +76,9 @@ struct AppSettings
     char outageRegion[20] = "";  // "", "kyiv", "kyiv-region"
     char outageQueue[8] = "1.1"; // "1.1" .. "6.2"
     uint8_t outageWarnMin = 15;  // pre-outage warning (0 = disabled)
+
+    // Localization
+    char lang[4] = "uk"; // "uk" or "en"
 };
 
 class SettingsManager

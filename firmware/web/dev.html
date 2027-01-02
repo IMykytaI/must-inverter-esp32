@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Діагностика MUST</title>
+<title data-i18n="dev.title">Діагностика MUST</title>
 <link rel="stylesheet" href="/common.css">
 <style>
   body { max-width:980px; }
@@ -27,55 +27,57 @@
 </head>
 <body>
   <header>
-    <h1>🛠️ Діагностика та Modbus</h1>
+    <h1 data-i18n="dev.h1">🛠️ Діагностика та Modbus</h1>
     <div class="nav">
       <span id="connBadge" class="pill">---</span>
-      <a href="/" class="pill">← Головна</a>
-      <a href="/stats" class="pill">📊 Статистика</a>
-      <a href="/settings" class="pill">⚙ Налаштування</a>
-      <a href="/update" class="pill">Оновлення</a>
+      <a href="/" class="pill" data-i18n="nav.home">← Головна</a>
+      <a href="/stats" class="pill" data-i18n="nav.stats">📊 Статистика</a>
+      <a href="/settings" class="pill" data-i18n="nav.settings">⚙ Налаштування</a>
+      <a href="/update" class="pill" data-i18n="nav.update">Оновлення</a>
     </div>
   </header>
 
   <section class="panel">
-    <h2>Детальна телеметрія</h2>
+    <h2 data-i18n="dev.sec_telem">Детальна телеметрія</h2>
     <div class="kv-grid">
-      <div class="kv"><span>Стан інвертора (raw)</span><span id="vState" class="mono">--</span></div>
-      <div class="kv"><span>Напруга шини DC (Bus)</span><span id="vBus" class="mono">--</span></div>
-      <div class="kv"><span>АКБ (інвертор) В / Вт / А</span><span id="vBatt" class="mono">--</span></div>
-      <div class="kv"><span>BMS SOC / SOH (113/114)</span><span id="vBms" class="mono">--</span></div>
-      <div class="kv"><span>Вихід інвертора В / А / Вт</span><span id="vInv" class="mono">--</span></div>
-      <div class="kv"><span>Мережа В / А</span><span id="vGridVI" class="mono">--</span></div>
-      <div class="kv"><span>Мережа P / S</span><span id="vGridPS" class="mono">--</span></div>
-      <div class="kv"><span>Навантаження P / S / Q</span><span id="vLoadPSQ" class="mono">--</span></div>
-      <div class="kv"><span>Темп. інвертора (AC / Тр / DC)</span><span id="vTemps" class="mono">--</span></div>
-      <div class="kv"><span>Темп. зарядника (15209/10)</span><span id="vChgTemp" class="mono">--</span></div>
-      <div class="kv"><span>Помилки (25261..63)</span><span id="vErrs" class="mono">--</span></div>
-      <div class="kv"><span>Попередження (25265..66)</span><span id="vWarns" class="mono">--</span></div>
+      <div class="kv"><span data-i18n="dev.k_state">Стан інвертора (raw)</span><span id="vState" class="mono">--</span></div>
+      <div class="kv"><span data-i18n="dev.k_bus">Напруга шини DC (Bus)</span><span id="vBus" class="mono">--</span></div>
+      <div class="kv"><span data-i18n="dev.k_batt">АКБ (інвертор) В / Вт / А</span><span id="vBatt" class="mono">--</span></div>
+      <div class="kv"><span data-i18n="dev.k_bms">BMS SOC / SOH (113/114)</span><span id="vBms" class="mono">--</span></div>
+      <div class="kv"><span data-i18n="dev.k_inv">Вихід інвертора В / А / Вт</span><span id="vInv" class="mono">--</span></div>
+      <div class="kv"><span data-i18n="dev.k_grid_vi">Мережа В / А</span><span id="vGridVI" class="mono">--</span></div>
+      <div class="kv"><span data-i18n="dev.k_grid_ps">Мережа P / S</span><span id="vGridPS" class="mono">--</span></div>
+      <div class="kv"><span data-i18n="dev.k_load_psq">Навантаження P / S / Q</span><span id="vLoadPSQ" class="mono">--</span></div>
+      <div class="kv"><span data-i18n="dev.k_temps">Темп. інвертора (AC / Тр / DC)</span><span id="vTemps" class="mono">--</span></div>
+      <div class="kv"><span data-i18n="dev.k_chg_temp">Темп. зарядника (15209/10)</span><span id="vChgTemp" class="mono">--</span></div>
+      <div class="kv"><span data-i18n="dev.k_errs">Помилки (25261..63)</span><span id="vErrs" class="mono">--</span></div>
+      <div class="kv"><span data-i18n="dev.k_warns">Попередження (25265..66)</span><span id="vWarns" class="mono">--</span></div>
     </div>
   </section>
 
   <section class="panel">
-    <h2>Діагностика Modbus та системи</h2>
-    <div class="kv"><span>Останній статус</span><span id="dErr" class="mono">--</span></div>
-    <div class="kv"><span>Пакети (OK / Помилки)</span><span id="dCnt" class="mono">--</span></div>
-    <div class="kv"><span>Останній RX (hex)</span><span id="dHex" class="mono wrap-hex">--</span></div>
-    <div class="kv"><span>NTP / RSSI / Uptime / Heap</span><span id="dSys" class="mono">--</span></div>
-    <div class="kv"><span>Telegram (Надіслано / Помилки)</span><span id="dTg" class="mono">--</span></div>
-    <div class="kv"><span>Присутність (OpenWrt)</span><span id="dPres" class="mono">--</span></div>
+    <h2 data-i18n="dev.sec_sys">Діагностика Modbus та системи</h2>
+    <div class="kv"><span data-i18n="dev.k_last_st">Останній статус</span><span id="dErr" class="mono">--</span></div>
+    <div class="kv"><span data-i18n="dev.k_pkts">Пакети (OK / Помилки)</span><span id="dCnt" class="mono">--</span></div>
+    <div class="kv"><span data-i18n="dev.k_rx">Останній RX (hex)</span><span id="dHex" class="mono wrap-hex">--</span></div>
+    <div class="kv"><span data-i18n="dev.k_sys">NTP / RSSI / Uptime / Heap</span><span id="dSys" class="mono">--</span></div>
+    <div class="kv"><span data-i18n="dev.k_tg">Telegram (Надіслано / Помилки)</span><span id="dTg" class="mono">--</span></div>
+    <div class="kv"><span data-i18n="dev.k_pres">Присутність (OpenWrt)</span><span id="dPres" class="mono">--</span></div>
   </section>
 
   <section class="panel">
-    <h2>Сирі регістри Modbus (Holding Registers)</h2>
+    <h2 data-i18n="dev.sec_raw">Сирі регістри Modbus (Holding Registers)</h2>
     <div class="controls">
-      <button class="ctrl-btn" onclick="loadRaw()">🔄 Оновити регістри</button>
-      <label class="chk"><input id="autoRaw" type="checkbox"> Автооновлення (4 с)</label>
+      <button class="ctrl-btn" onclick="loadRaw()" data-i18n="dev.btn_raw">🔄 Оновити регістри</button>
+      <label class="chk"><input id="autoRaw" type="checkbox"> <span data-i18n="dev.auto_raw">Автооновлення (4 с)</span></label>
     </div>
-    <div id="rawBox" class="raw-wrap mono" style="color:var(--muted);">Завантаження...</div>
+    <div id="rawBox" class="raw-wrap mono" style="color:var(--muted);" data-i18n="common.loading">Завантаження...</div>
   </section>
 
+<script src="/i18n.js"></script>
 <script>
 const $ = id => document.getElementById(id);
+const t = (k, v) => I18N.t(k, v);
 
 const REG_NAMES = {
   113:   'BMS SOC (%)',
@@ -120,80 +122,106 @@ const REG_NAMES = {
 
 const hex4 = v => '0x' + v.toString(16).toUpperCase().padStart(4, '0');
 
+let lastTelemetry = null;
+let lastRaw = null;
+
+function renderTelemetry(d) {
+  if (!d) return;
+  const uV = t('unit.v'), uA = t('unit.a'), uW = t('unit.w'), uVA = t('unit.va');
+  const uVar = t('unit.var'), uS = t('unit.s'), uKb = t('unit.kb');
+  const noReply = t('dev.no_reply');
+
+  document.title = d.hostname ? t('dev.title_host', { host: d.hostname }) : t('dev.title');
+
+  $('connBadge').textContent = d.valid ? t('dev.online') : t('dev.offline');
+  $('connBadge').className = 'pill ' + (d.valid ? 'ok' : 'err');
+
+  $('vState').textContent = `${d.work_state_str} (${d.work_state})`;
+  $('vBus').textContent = `${d.bus_v.toFixed(1)} ${uV}`;
+  $('vBatt').textContent = `${d.battery_v.toFixed(1)} ${uV} / ${d.battery_w} ${uW} / ${d.battery_i_raw} ${uA}`;
+  $('vBms').textContent = d.bms_valid ? `${d.bms_soc}% / ${d.bms_soh >= 0 ? d.bms_soh + '%' : '--'}` : noReply;
+  $('vInv').textContent = `${d.inverter_v.toFixed(1)} ${uV} / ${d.inverter_i.toFixed(1)} ${uA} / ${d.inverter_w} ${uW}`;
+  $('vGridVI').textContent = `${d.grid_v.toFixed(1)} ${uV} / ${d.grid_i.toFixed(1)} ${uA}`;
+  $('vGridPS').textContent = `${d.grid_w} ${uW} / ${d.grid_va} ${uVA}`;
+  $('vLoadPSQ').textContent = `${d.load_w} ${uW} / ${d.load_va} ${uVA} / ${d.load_var} ${uVar}`;
+  $('vTemps').textContent = `${d.temp_ac}°C / ${d.temp_tr}°C / ${d.temp_dc}°C`;
+  $('vChgTemp').textContent = d.chg_temp_valid ? `${d.chg_rad_temp}°C / ${d.chg_ext_temp}°C` : noReply;
+  $('vErrs').textContent = d.fault_valid ? `${hex4(d.err1)} ${hex4(d.err2)} ${hex4(d.err3)}` : noReply;
+  $('vWarns').textContent = d.fault_valid ? `${hex4(d.warn1)} ${hex4(d.warn2)}` : noReply;
+
+  const total = d.ok_count + d.err_count;
+  const errPct = total ? ((d.err_count / total) * 100).toFixed(1) : '0.0';
+  $('dErr').textContent = d.last_error + (d.exc_code ? ` (exc ${d.exc_code})` : '');
+  $('dCnt').textContent = t('dev.err_pct', { ok: d.ok_count, err: d.err_count, pct: errPct });
+  $('dHex').textContent = d.last_rx_hex || t('dev.empty');
+  $('dSys').textContent = `${d.time_synced ? t('dev.ntp_ok') : t('dev.ntp_no')} / ${d.rssi} dBm / ${d.uptime_s} ${uS} / ${Math.round(d.free_heap / 1024)} ${uKb}`;
+  $('dTg').textContent = `${d.tg_sent || 0} / ${d.tg_err || 0}` + (d.tg_last_err ? ` (${d.tg_last_err})` : '');
+
+  if (!d.away_auto) {
+    $('dPres').textContent = t('dev.pres_off');
+  } else if (!d.presence_known) {
+    $('dPres').textContent = t('dev.pres_wait');
+  } else {
+    const ov = d.away_override === 1 ? t('dev.pres_ov_on') : (d.away_override === 2 ? t('dev.pres_ov_off') : '');
+    const age = d.presence_age_s >= 0 ? t('dev.pres_ago', { s: d.presence_age_s }) : '?';
+    $('dPres').textContent = `${d.presence_home ? t('dev.pres_home') : t('dev.pres_away')} (${age})${ov}`;
+  }
+}
+
 async function fetchTelemetry() {
   try {
     const r = await fetch('/api/telemetry', { cache: 'no-store' });
     const d = await r.json();
-
-    if (d.hostname) document.title = 'Діагностика — ' + d.hostname;
-
-    $('connBadge').textContent = d.valid ? 'RS485 ОНЛАЙН' : 'RS485 ОФЛАЙН';
-    $('connBadge').className = 'pill ' + (d.valid ? 'ok' : 'err');
-
-    $('vState').textContent = `${d.work_state_str} (${d.work_state})`;
-    $('vBus').textContent = `${d.bus_v.toFixed(1)} В`;
-    $('vBatt').textContent = `${d.battery_v.toFixed(1)} В / ${d.battery_w} Вт / ${d.battery_i_raw} А`;
-    $('vBms').textContent = d.bms_valid ? `${d.bms_soc}% / ${d.bms_soh >= 0 ? d.bms_soh + '%' : '--'}` : 'немає відповіді';
-    $('vInv').textContent = `${d.inverter_v.toFixed(1)} В / ${d.inverter_i.toFixed(1)} А / ${d.inverter_w} Вт`;
-    $('vGridVI').textContent = `${d.grid_v.toFixed(1)} В / ${d.grid_i.toFixed(1)} А`;
-    $('vGridPS').textContent = `${d.grid_w} Вт / ${d.grid_va} ВА`;
-    $('vLoadPSQ').textContent = `${d.load_w} Вт / ${d.load_va} ВА / ${d.load_var} вар`;
-    $('vTemps').textContent = `${d.temp_ac}°C / ${d.temp_tr}°C / ${d.temp_dc}°C`;
-    $('vChgTemp').textContent = d.chg_temp_valid ? `${d.chg_rad_temp}°C / ${d.chg_ext_temp}°C` : 'немає відповіді';
-    $('vErrs').textContent = d.fault_valid ? `${hex4(d.err1)} ${hex4(d.err2)} ${hex4(d.err3)}` : 'немає відповіді';
-    $('vWarns').textContent = d.fault_valid ? `${hex4(d.warn1)} ${hex4(d.warn2)}` : 'немає відповіді';
-
-    const total = d.ok_count + d.err_count;
-    const errPct = total ? ((d.err_count / total) * 100).toFixed(1) : '0.0';
-    $('dErr').textContent = d.last_error + (d.exc_code ? ` (exc ${d.exc_code})` : '');
-    $('dCnt').textContent = `${d.ok_count} / ${d.err_count} (${errPct}% пом.)`;
-    $('dHex').textContent = d.last_rx_hex || '(порожньо)';
-    $('dSys').textContent = `${d.time_synced ? 'NTP OK' : 'Немає NTP'} / ${d.rssi} dBm / ${d.uptime_s} с / ${Math.round(d.free_heap / 1024)} КБ`;
-    $('dTg').textContent = `${d.tg_sent || 0} / ${d.tg_err || 0}` + (d.tg_last_err ? ` (${d.tg_last_err})` : '');
-    if (!d.away_auto) {
-      $('dPres').textContent = 'авто вимкнено';
-    } else if (!d.presence_known) {
-      $('dPres').textContent = 'очікування роутера...';
-    } else {
-      const ov = d.away_override === 1 ? ' [ручн. УВІМК]' : (d.away_override === 2 ? ' [ручн. ВИМК]' : '');
-      const age = d.presence_age_s >= 0 ? `${d.presence_age_s} с тому` : '?';
-      $('dPres').textContent = `${d.presence_home ? 'ВДОМА' : 'ПОЗА ДОМОМ'} (${age})${ov}`;
-    }
+    if (d.lang) I18N.sync(d.lang);
+    lastTelemetry = d;
+    renderTelemetry(d);
   } catch (_) {
-    $('connBadge').textContent = 'ПОМИЛКА ЗВʼЯЗКУ';
+    $('connBadge').textContent = t('dev.conn_err');
     $('connBadge').className = 'pill err';
   }
+}
+
+function renderRaw(d) {
+  if (!d) return;
+  let html = `<table><tr><th>${t('dev.col_addr')}</th><th>${t('dev.col_name')}</th><th>Uint16</th><th>Int16</th><th>Hex</th></tr>`;
+  const addRow = (addr, v) => {
+    const s = v > 32767 ? v - 65536 : v;
+    const name = REG_NAMES[addr] || '';
+    html += `<tr><td class="mono">${addr}</td><td>${name}</td><td class="mono">${v}</td><td class="mono">${s}</td><td class="mono">${hex4(v)}</td></tr>`;
+  };
+  const addRows = (start, arr) => arr.forEach((v, i) => addRow(start + i, v));
+
+  if (d.bms_valid) addRows(d.bms_start, d.bms);
+  if (d.chg_valid) addRows(d.chg_start, d.chg);
+  addRows(d.main_start, d.main);
+  if (d.fault_valid) addRows(d.fault_start, d.fault);
+  addRows(d.batt_start, d.batt);
+
+  html += '</table>';
+  $('rawBox').innerHTML = html;
 }
 
 async function loadRaw() {
   try {
     const r = await fetch('/api/raw', { cache: 'no-store' });
-    const d = await r.json();
-    let html = '<table><tr><th>Адреса</th><th>Назва</th><th>Uint16</th><th>Int16</th><th>Hex</th></tr>';
-    const addRow = (addr, v) => {
-      const s = v > 32767 ? v - 65536 : v;
-      const name = REG_NAMES[addr] || '';
-      html += `<tr><td class="mono">${addr}</td><td>${name}</td><td class="mono">${v}</td><td class="mono">${s}</td><td class="mono">${hex4(v)}</td></tr>`;
-    };
-    const addRows = (start, arr) => arr.forEach((v, i) => addRow(start + i, v));
-
-    if (d.bms_valid) addRows(d.bms_start, d.bms);
-    if (d.chg_valid) addRows(d.chg_start, d.chg);
-    addRows(d.main_start, d.main);
-    if (d.fault_valid) addRows(d.fault_start, d.fault);
-    addRows(d.batt_start, d.batt);
-
-    html += '</table>';
-    $('rawBox').innerHTML = html;
+    lastRaw = await r.json();
+    renderRaw(lastRaw);
   } catch (_) {
-    $('rawBox').textContent = 'Не вдалося завантажити регістри';
+    $('rawBox').textContent = t('dev.raw_err');
   }
 }
 
-fetchTelemetry();
-loadRaw();
-setInterval(fetchTelemetry, 2000);
-setInterval(() => { if ($('autoRaw').checked) loadRaw(); }, 4000);
+I18N.onChange(() => {
+  if (lastTelemetry) renderTelemetry(lastTelemetry);
+  if (lastRaw) renderRaw(lastRaw);
+});
+
+I18N.ready.then(() => {
+  fetchTelemetry();
+  setTimeout(loadRaw, 200);
+  setInterval(fetchTelemetry, 2000);
+  setInterval(() => { if ($('autoRaw').checked) loadRaw(); }, 4000);
+});
 </script>
 </body>
 </html>

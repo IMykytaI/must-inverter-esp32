@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Оновлення прошивки — MUST</title>
+<title data-i18n="ota.title">Оновлення прошивки — MUST</title>
 <link rel="stylesheet" href="/common.css">
 <style>
   body { max-width:760px; }
@@ -57,36 +57,36 @@
 </head>
 <body>
   <header>
-    <h1>⬆️ Оновлення прошивки</h1>
+    <h1 data-i18n="ota.h1">⬆️ Оновлення прошивки</h1>
     <div class="nav">
-      <a href="/" class="pill">← Головна</a>
-      <a href="/stats" class="pill">📊 Статистика</a>
-      <a href="/settings" class="pill">⚙ Налаштування</a>
-      <a href="/dev" class="pill">Діагностика</a>
+      <a href="/" class="pill" data-i18n="nav.home">← Головна</a>
+      <a href="/stats" class="pill" data-i18n="nav.stats">📊 Статистика</a>
+      <a href="/settings" class="pill" data-i18n="nav.settings">⚙ Налаштування</a>
+      <a href="/dev" class="pill" data-i18n="nav.dev">Діагностика</a>
     </div>
   </header>
 
   <section class="panel">
     <div class="panel-head">
-      <h2>☁️ Оновлення з GitHub</h2>
-      <button id="checkBtn" type="button" class="btn btn-sec" style="padding:6px 12px;font-size:.8rem;" onclick="checkGithub()">🔄 Перевірити</button>
+      <h2 data-i18n="ota.sec_gh">☁️ Оновлення з GitHub</h2>
+      <button id="checkBtn" type="button" class="btn btn-sec" style="padding:6px 12px;font-size:.8rem;" onclick="checkGithub()" data-i18n="ota.btn_check">🔄 Перевірити</button>
     </div>
 
     <div class="ver-bar">
-      <div class="ver-cur">Поточна версія: <strong id="curVer">...</strong></div>
+      <div class="ver-cur"><span data-i18n="ota.cur_ver">Поточна версія:</span> <strong id="curVer">...</strong></div>
       <a id="repoLink" href="#" target="_blank" rel="noopener" style="font-size:.8rem;color:var(--acc);text-decoration:none;display:none;">GitHub Releases ↗</a>
     </div>
 
-    <div id="ghBox" class="gh-box">Перевірка доступних релізів...</div>
+    <div id="ghBox" class="gh-box" data-i18n="ota.checking">Перевірка доступних релізів...</div>
     <div id="latestNotes" class="notes"></div>
 
     <details id="allVerDet" class="sub-det" style="display:none;">
-      <summary>🕒 Усі версії (відкат або перевстановлення)</summary>
+      <summary data-i18n="ota.all_ver">🕒 Усі версії (відкат або перевстановлення)</summary>
       <div class="sub-body">
         <select id="relSelect"></select>
         <div id="selNotes" class="notes" style="margin-top:0;"></div>
         <div style="display:flex;justify-content:flex-end;">
-          <button id="installSelBtn" type="button" class="btn btn-sec" onclick="installSelected()">⬇️ Встановити обрану версію</button>
+          <button id="installSelBtn" type="button" class="btn btn-sec" onclick="installSelected()" data-i18n="ota.btn_install_sel">⬇️ Встановити обрану версію</button>
         </div>
       </div>
     </details>
@@ -96,19 +96,19 @@
   </section>
 
   <section id="rollbackPanel" class="panel" style="display:none;">
-    <div class="panel-head"><h2>↩️ Швидкий офлайн-відкат</h2></div>
+    <div class="panel-head"><h2 data-i18n="ota.sec_rb">↩️ Швидкий офлайн-відкат</h2></div>
     <div class="rb-row">
-      <span>Попередня версія збережена в резервному слоті памʼяті — можна повернутися на неї за кілька секунд без інтернету.</span>
-      <button id="rbBtn" type="button" class="btn btn-warn" onclick="doRollback()">↩️ Повернути попередній слот</button>
+      <span data-i18n="ota.rb_desc">Попередня версія збережена в резервному слоті памʼяті — відновлення займає кілька секунд без інтернету.</span>
+      <button id="rbBtn" type="button" class="btn btn-warn" onclick="doRollback()" data-i18n="ota.btn_rb">↩️ Повернути попередній слот</button>
     </div>
     <div id="rbStatus" class="status"></div>
   </section>
 
   <section class="panel">
-    <div class="panel-head"><h2>📁 Ручне завантаження (.bin)</h2></div>
+    <div class="panel-head"><h2 data-i18n="ota.sec_manual">📁 Ручне завантаження (.bin)</h2></div>
     <div id="drop" class="drop">
-      <strong>Перетягни <code>firmware.bin</code> сюди</strong>
-      <span>або клікни для вибору файлу з компʼютера</span>
+      <strong data-i18n-html="ota.drop_title">Перетягніть <code>firmware.bin</code> сюди</strong>
+      <span data-i18n="ota.drop_sub">або оберіть файл із компʼютера</span>
       <input id="fileInput" type="file" accept=".bin">
     </div>
 
@@ -117,14 +117,16 @@
       <span id="fileSize" style="color:var(--muted);"></span>
     </div>
 
-    <button id="flashBtn" class="btn btn-primary" style="width:100%;margin-top:12px;" disabled>Оновити прошивку</button>
+    <button id="flashBtn" class="btn btn-primary" style="width:100%;margin-top:12px;" disabled data-i18n="ota.btn_flash">Оновити прошивку</button>
 
     <div id="barWrap" class="bar-wrap"><div id="bar" class="bar"></div></div>
     <div id="status" class="status"></div>
   </section>
 
+<script src="/i18n.js"></script>
 <script>
 const $ = id => document.getElementById(id);
+const t = (k, v) => I18N.t(k, v);
 
 let devInfo = { version: '0.0.0', repo: '', can_rollback: false, ap_mode: false, wifi_connected: true };
 let ghReleases = [];
@@ -188,20 +190,25 @@ function setControlsLocked(locked) {
   if (latestBtn) latestBtn.disabled = locked;
 }
 
+function renderDevInfo() {
+  $('curVer').textContent = 'v' + String(devInfo.version || '').replace(/^v/i, '');
+  document.title = devInfo.hostname ? t('ota.title_host', { host: devInfo.hostname }) : t('ota.title');
+  if (devInfo.repo) {
+    $('repoLink').href = 'https://github.com/' + devInfo.repo + '/releases';
+    $('repoLink').style.display = 'inline';
+  }
+  $('rollbackPanel').style.display = devInfo.can_rollback ? 'block' : 'none';
+}
+
 async function loadInfo() {
   try {
     const r = await fetch('/api/ota/info', { cache: 'no-store' });
     devInfo = await r.json();
-    $('curVer').textContent = 'v' + String(devInfo.version || '').replace(/^v/i, '');
-    if (devInfo.hostname) document.title = 'Оновлення — ' + devInfo.hostname;
-    if (devInfo.repo) {
-      $('repoLink').href = 'https://github.com/' + devInfo.repo + '/releases';
-      $('repoLink').style.display = 'inline';
-    }
-    $('rollbackPanel').style.display = devInfo.can_rollback ? 'block' : 'none';
+    if (devInfo.lang) await I18N.load(devInfo.lang);
+    renderDevInfo();
     if (devInfo.busy) startGhPolling();
   } catch (_) {
-    $('curVer').textContent = 'помилка';
+    $('curVer').textContent = t('ota.ver_err');
   }
 }
 
@@ -218,18 +225,76 @@ function renderSelectedNotes() {
   }
 }
 
+function renderReleases() {
+  if (!ghReleases.length) return;
+  const latest = ghReleases[0];
+  const cmp = cmpSemver(latest.tag, devInfo.version);
+  const box = $('ghBox');
+  const uKb = t('unit.kb');
+  box.replaceChildren();
+
+  const row = document.createElement('div');
+  row.className = 'gh-row';
+  const textWrap = document.createElement('div');
+
+  if (cmp > 0) {
+    box.className = 'gh-box new';
+    const strong = document.createElement('strong');
+    strong.textContent = t('ota.new_ver', { tag: latest.tag });
+    const meta = document.createElement('span');
+    meta.style.color = 'var(--muted)';
+    meta.textContent = ` (${latest.date}, ${Math.round(latest.size / 1024)} ${uKb})`;
+    textWrap.append(strong, meta);
+
+    const btn = document.createElement('button');
+    btn.id = 'installLatestBtn';
+    btn.type = 'button';
+    btn.className = 'btn btn-primary';
+    btn.textContent = t('ota.btn_upd_to', { tag: latest.tag });
+    btn.onclick = () => startGithubOta(latest);
+    row.append(textWrap, btn);
+
+    const notes = formatNotes(latest.body);
+    if (notes) {
+      $('latestNotes').textContent = notes;
+      $('latestNotes').style.display = 'block';
+    }
+  } else {
+    box.className = 'gh-box ok';
+    textWrap.textContent = t('ota.up_to_date', { tag: latest.tag });
+    row.append(textWrap);
+  }
+  box.appendChild(row);
+
+  const sel = $('relSelect');
+  const prevIdx = sel.value;
+  sel.replaceChildren();
+  const curTag = t('common.current_tag');
+  ghReleases.forEach((rel, i) => {
+    const opt = document.createElement('option');
+    opt.value = String(i);
+    const isCur = cmpSemver(rel.tag, devInfo.version) === 0;
+    opt.textContent = `${rel.tag}${isCur ? ' ' + curTag : ''} — ${rel.date} (${Math.round(rel.size / 1024)} ${uKb})`;
+    sel.appendChild(opt);
+  });
+  if (prevIdx && sel.options[prevIdx]) sel.value = prevIdx;
+  sel.onchange = renderSelectedNotes;
+  renderSelectedNotes();
+  $('allVerDet').style.display = 'block';
+}
+
 async function checkGithub() {
   if (!devInfo.repo) return;
   $('checkBtn').disabled = true;
   $('ghBox').className = 'gh-box';
-  $('ghBox').textContent = 'Завантаження списку релізів із GitHub...';
+  $('ghBox').textContent = t('ota.loading_rel');
   $('latestNotes').style.display = 'none';
 
   try {
     const r = await fetch('https://api.github.com/repos/' + devInfo.repo + '/releases?per_page=10', { cache: 'no-store' });
     if (r.status === 404) {
       $('ghBox').className = 'gh-box err';
-      $('ghBox').textContent = 'Репозиторій не знайдено або він приватний. Перевір доступність GitHub Releases.';
+      $('ghBox').textContent = t('ota.repo_404');
       return;
     }
     if (!r.ok) throw new Error('HTTP ' + r.status);
@@ -252,58 +317,15 @@ async function checkGithub() {
 
     if (ghReleases.length === 0) {
       $('ghBox').className = 'gh-box';
-      $('ghBox').textContent = 'На GitHub поки немає релізів із прикріпленим firmware.bin.';
+      $('ghBox').textContent = t('ota.no_bin');
       $('allVerDet').style.display = 'none';
       return;
     }
 
-    const latest = ghReleases[0];
-    const cmp = cmpSemver(latest.tag, devInfo.version);
-    const box = $('ghBox');
-    box.replaceChildren();
-
-    const row = document.createElement('div');
-    row.className = 'gh-row';
-    const textWrap = document.createElement('div');
-
-    if (cmp > 0) {
-      box.className = 'gh-box new';
-      textWrap.innerHTML = `<strong>Доступна нова версія ${latest.tag}</strong> <span style="color:var(--muted);">(${latest.date}, ${Math.round(latest.size / 1024)} КБ)</span>`;
-      const btn = document.createElement('button');
-      btn.id = 'installLatestBtn';
-      btn.type = 'button';
-      btn.className = 'btn btn-primary';
-      btn.textContent = '⬇️ Оновити до ' + latest.tag;
-      btn.onclick = () => startGithubOta(latest);
-      row.append(textWrap, btn);
-
-      const notes = formatNotes(latest.body);
-      if (notes) {
-        $('latestNotes').textContent = notes;
-        $('latestNotes').style.display = 'block';
-      }
-    } else {
-      box.className = 'gh-box ok';
-      textWrap.textContent = `✅ Встановлено актуальну версію (${latest.tag}).`;
-      row.append(textWrap);
-    }
-    box.appendChild(row);
-
-    const sel = $('relSelect');
-    sel.replaceChildren();
-    ghReleases.forEach((rel, i) => {
-      const opt = document.createElement('option');
-      opt.value = String(i);
-      const isCur = cmpSemver(rel.tag, devInfo.version) === 0;
-      opt.textContent = `${rel.tag}${isCur ? ' (поточна)' : ''} — ${rel.date} (${Math.round(rel.size / 1024)} КБ)`;
-      sel.appendChild(opt);
-    });
-    sel.onchange = renderSelectedNotes;
-    renderSelectedNotes();
-    $('allVerDet').style.display = 'block';
+    renderReleases();
   } catch (e) {
     $('ghBox').className = 'gh-box err';
-    $('ghBox').textContent = 'Не вдалося перевірити GitHub (перевір інтернет у браузері): ' + e.message;
+    $('ghBox').textContent = t('ota.gh_err', { msg: e.message });
   } finally {
     $('checkBtn').disabled = false;
   }
@@ -312,17 +334,17 @@ async function checkGithub() {
 async function startGithubOta(rel) {
   if (!rel) return;
   if (devInfo.ap_mode || !devInfo.wifi_connected) {
-    setStatusEl('ghStatus', 'ESP32 не підключена до Wi-Fi — скористайся ручним завантаженням .bin нижче.', 'err');
+    setStatusEl('ghStatus', t('ota.no_wifi'), 'err');
     return;
   }
   const cmp = cmpSemver(rel.tag, devInfo.version);
-  const action = cmp < 0 ? 'Відкотити прошивку до ' : (cmp === 0 ? 'Перевстановити ' : 'Оновити прошивку до ');
-  if (!confirm(`${action}${rel.tag}? Під час прошивки плата перезавантажиться.`)) return;
+  const act = cmp < 0 ? t('ota.act_rb') : (cmp === 0 ? t('ota.act_re') : t('ota.act_up'));
+  if (!confirm(t('ota.cfm_ota', { act, tag: rel.tag }))) return;
 
   setControlsLocked(true);
   $('ghBarWrap').style.display = 'block';
   $('ghBar').style.width = '0%';
-  setStatusEl('ghStatus', `Запускаємо завантаження ${rel.tag}...`);
+  setStatusEl('ghStatus', t('ota.starting', { tag: rel.tag }));
 
   try {
     const r = await fetch('/api/ota/github', {
@@ -333,13 +355,13 @@ async function startGithubOta(rel) {
     const d = await r.json();
     if (!r.ok || !d.ok) {
       setControlsLocked(false);
-      setStatusEl('ghStatus', 'Помилка: ' + (d.error || r.status), 'err');
+      setStatusEl('ghStatus', t('common.err_prefix', { msg: d.error || r.status }), 'err');
       return;
     }
     startGhPolling();
   } catch (_) {
     setControlsLocked(false);
-    setStatusEl('ghStatus', 'Не вдалося зʼєднатися з ESP32', 'err');
+    setStatusEl('ghStatus', t('common.err_conn'), 'err');
   }
 }
 
@@ -360,7 +382,7 @@ function startGhPolling() {
       if (st.total > 0) {
         const pct = Math.min(100, Math.round((st.written / st.total) * 100));
         $('ghBar').style.width = pct + '%';
-        setStatusEl('ghStatus', `${st.message} ${pct}% (${Math.round(st.written / 1024)} / ${Math.round(st.total / 1024)} КБ)`);
+        setStatusEl('ghStatus', `${st.message} ${pct}% (${Math.round(st.written / 1024)} / ${Math.round(st.total / 1024)} ${t('unit.kb')})`);
       } else if (st.message) {
         setStatusEl('ghStatus', st.message);
       }
@@ -369,20 +391,20 @@ function startGhPolling() {
         clearInterval(ghPollTimer);
         ghPollTimer = null;
         $('ghBar').style.width = '100%';
-        setStatusEl('ghStatus', '✅ Оновлено! Перезавантаження ESP32...', 'ok');
+        setStatusEl('ghStatus', t('ota.done_reboot'), 'ok');
         setTimeout(waitAndReload, 2500);
       } else if (st.phase === 'error') {
         clearInterval(ghPollTimer);
         ghPollTimer = null;
         setControlsLocked(false);
-        setStatusEl('ghStatus', '❌ ' + (st.message || 'Помилка оновлення'), 'err');
+        setStatusEl('ghStatus', '❌ ' + (st.message || t('ota.upd_err')), 'err');
       } else if (st.phase === 'idle') {
         clearInterval(ghPollTimer);
         ghPollTimer = null;
         setControlsLocked(false);
       }
     } catch (_) {
-      // Connection drop during reboot phase is normal
+      // Connection drop during reboot phase is expected
     }
   };
   poll();
@@ -390,21 +412,21 @@ function startGhPolling() {
 }
 
 async function doRollback() {
-  if (!confirm('Перемкнути ESP32 на попередній слот прошивки та перезавантажити?')) return;
+  if (!confirm(t('ota.cfm_rb'))) return;
   setControlsLocked(true);
-  setStatusEl('rbStatus', 'Перемикання слота...');
+  setStatusEl('rbStatus', t('ota.rb_switching'));
   try {
     const r = await fetch('/api/ota/rollback', { method: 'POST' });
     const d = await r.json();
     if (!r.ok || !d.ok) {
       setControlsLocked(false);
-      setStatusEl('rbStatus', 'Помилка: ' + (d.error || r.status), 'err');
+      setStatusEl('rbStatus', t('common.err_prefix', { msg: d.error || r.status }), 'err');
       return;
     }
-    setStatusEl('rbStatus', '✅ Перемкнуто! Перезавантаження ESP32...', 'ok');
+    setStatusEl('rbStatus', t('ota.rb_done'), 'ok');
     setTimeout(waitAndReload, 2500);
   } catch (_) {
-    setStatusEl('rbStatus', 'Перезавантаження...', 'ok');
+    setStatusEl('rbStatus', t('ota.rb_rebooting'), 'ok');
     setTimeout(waitAndReload, 2500);
   }
 }
@@ -419,15 +441,15 @@ function selectFile(file) {
     selectedFile = null;
     $('fileInfo').style.display = 'none';
     $('flashBtn').disabled = true;
-    setStatusEl('status', 'Потрібен саме .bin файл (firmware.bin)', 'err');
+    setStatusEl('status', t('ota.bin_only'), 'err');
     return;
   }
   selectedFile = file;
   $('fileName').textContent = file.name;
-  $('fileSize').textContent = `${Math.round(file.size / 1024)} КБ`;
+  $('fileSize').textContent = `${Math.round(file.size / 1024)} ${t('unit.kb')}`;
   $('fileInfo').style.display = 'flex';
   $('flashBtn').disabled = false;
-  setStatusEl('status', 'Файл готовий. Натисни «Оновити прошивку».');
+  setStatusEl('status', t('ota.file_ready'));
 }
 
 $('flashBtn').addEventListener('click', () => {
@@ -441,29 +463,33 @@ $('flashBtn').addEventListener('click', () => {
   setControlsLocked(true);
   $('barWrap').style.display = 'block';
   $('bar').style.width = '0%';
-  setStatusEl('status', `Завантаження ${selectedFile.name}...`);
+  setStatusEl('status', t('ota.uploading', { name: selectedFile.name }));
 
   xhr.upload.onprogress = e => {
     if (!e.lengthComputable) return;
     const pct = Math.round((e.loaded / e.total) * 100);
     $('bar').style.width = pct + '%';
-    setStatusEl('status', `Завантаження: ${pct}% (${Math.round(e.loaded / 1024)} / ${Math.round(e.total / 1024)} КБ)`);
+    setStatusEl('status', t('ota.upload_prog', {
+      pct,
+      cur: Math.round(e.loaded / 1024),
+      tot: Math.round(e.total / 1024)
+    }));
   };
 
   xhr.onload = () => {
     if (xhr.status === 200) {
       $('bar').style.width = '100%';
-      setStatusEl('status', '✅ Оновлено! Перезавантаження ESP32...', 'ok');
+      setStatusEl('status', t('ota.done_reboot'), 'ok');
       setTimeout(waitAndReload, 2500);
     } else {
       setControlsLocked(false);
-      setStatusEl('status', `Помилка (${xhr.status}): ${xhr.responseText}`, 'err');
+      setStatusEl('status', t('ota.upload_err', { code: xhr.status, msg: xhr.responseText }), 'err');
     }
   };
 
   xhr.onerror = () => {
     setControlsLocked(false);
-    setStatusEl('status', 'Втрачено зʼєднання під час завантаження', 'err');
+    setStatusEl('status', t('ota.upload_lost'), 'err');
   };
   xhr.send(fd);
 });
@@ -476,12 +502,16 @@ input.addEventListener('change', () => selectFile(input.files[0]));
 ['dragleave', 'drop'].forEach(ev =>
   drop.addEventListener(ev, e => { e.preventDefault(); drop.classList.remove('over'); })
 );
-drop.addEventListener('drop', e => selectFile(e.dataTransfer.files[0]));
+drop.addEventListener('drop', e => { e.preventDefault(); drop.classList.remove('over'); selectFile(e.dataTransfer.files[0]); });
+I18N.onChange(() => {
+  renderDevInfo();
+  renderReleases();
+});
 
-(async () => {
+I18N.ready.then(async () => {
   await loadInfo();
   await checkGithub();
-})();
+});
 </script>
 </body>
 </html>

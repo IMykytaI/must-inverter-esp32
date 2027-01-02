@@ -713,9 +713,10 @@ void EnergyTracker::appendStatsJson(String &out, const AppSettings &cfg) const
 {
     out.reserve((historyCount_ + 1) * 160 + 112);
 
-    char head[112];
+    char head[128];
     snprintf(head, sizeof(head),
-             "{\"tariff_active\":%s,\"tariff_day\":%.2f,\"tariff_night\":%.2f,\"days\":[",
+             "{\"lang\":\"%s\",\"tariff_active\":%s,\"tariff_day\":%.2f,\"tariff_night\":%.2f,\"days\":[",
+             cfg.lang,
              (cfg.tariffDay > 0.0f) ? "true" : "false",
              cfg.tariffDay,
              cfg.tariffNight);

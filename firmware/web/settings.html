@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Налаштування MUST</title>
+<title data-i18n="cfg.title">Налаштування MUST</title>
 <link rel="stylesheet" href="/common.css">
 <style>
   body { max-width:820px; padding-bottom:84px; }
@@ -120,79 +120,89 @@
 </head>
 <body>
   <header>
-    <h1>⚙ Налаштування</h1>
+    <h1 data-i18n="cfg.h1">⚙ Налаштування</h1>
     <div class="nav">
-      <a href="/" class="pill">← Головна</a>
-      <a href="/stats" class="pill">📊 Статистика</a>
-      <a href="/dev" class="pill">Діагностика</a>
-      <a href="/update" class="pill">Оновлення</a>
+      <a href="/" class="pill" data-i18n="nav.home">← Головна</a>
+      <a href="/stats" class="pill" data-i18n="nav.stats">📊 Статистика</a>
+      <a href="/dev" class="pill" data-i18n="nav.dev">Діагностика</a>
+      <a href="/update" class="pill" data-i18n="nav.update">Оновлення</a>
     </div>
   </header>
 
-  <div id="defPassWarn" class="banner">
-    ⚠️ Зараз встановлено стандартний пароль (<code>admin</code>). Зміни його в секції «Безпека» нижче.
+  <div id="defPassWarn" class="banner" data-i18n-html="cfg.def_pass_warn">
+    ⚠️ Встановлено стандартний пароль (<code>admin</code>). Рекомендується змінити його в секції «Безпека» нижче.
   </div>
 
   <form id="cfgForm">
     <section class="panel">
-      <h2>🔋 Батарея та тариф</h2>
+      <h2 data-i18n="cfg.sec_general">🌐 Інтерфейс</h2>
       <div class="row">
-        <label>Ємність батареї (Вт·год)
-          <input id="batt_wh" type="number" min="100" max="60000" step="10">
-          <span class="hint">Напр. 51.2 В × 100 А·год = 5120</span>
-        </label>
-        <label>Нижній резерв заряду (%)
-          <input id="reserve_soc" type="number" min="0" max="50" step="1">
-        </label>
-      </div>
-      <div class="row">
-        <label>Тариф за 1 кВт·год (день / основний)
-          <input id="tariff_day" type="number" min="0" max="10000" step="0.01" placeholder="0 = не рахувати">
-        </label>
-        <label>Нічний тариф 23:00–07:00
-          <input id="tariff_night" type="number" min="0" max="10000" step="0.01" placeholder="0 = єдиний тариф">
+        <label><span data-i18n="cfg.lang_lbl">Мова інтерфейсу</span>
+          <select id="lang"></select>
+          <span class="hint" data-i18n="cfg.lang_hint">Застосовується до веб-панелі та як базова мова Telegram-бота</span>
         </label>
       </div>
     </section>
 
     <section class="panel">
-    <h2>📅 Графік відключень</h2>
-    <div class="row">
-      <label>Регіон
-        <select id="outage_region">
-          <option value="">Вимкнено</option>
-          <option value="kyiv">м. Київ</option>
-          <option value="kyiv-region">Київська обл.</option>
-        </select>
-      </label>
-      <label>Черга
-        <select id="outage_queue">
-          <option value="1.1">1.1</option><option value="1.2">1.2</option>
-          <option value="2.1">2.1</option><option value="2.2">2.2</option>
-          <option value="3.1">3.1</option><option value="3.2">3.2</option>
-          <option value="4.1">4.1</option><option value="4.2">4.2</option>
-          <option value="5.1">5.1</option><option value="5.2">5.2</option>
-          <option value="6.1">6.1</option><option value="6.2">6.2</option>
-        </select>
-      </label>
-      <label>Нагадувати в Telegram за (хв)
-        <input id="outage_warn_min" type="number" min="0" max="60" step="1" placeholder="0 = вимкнено">
-        <span class="hint">0 = вимкнено</span>
-      </label>
-    </div>
-  </section>
-
-    <section class="panel">
-      <h2>🤖 Telegram-бот і режим «Поза домом»</h2>
+      <h2 data-i18n="cfg.sec_batt">🔋 Батарея та тариф</h2>
       <div class="row">
-        <label class="chk"><input id="tg_enabled" type="checkbox"> Сповіщення Telegram</label>
-        <label class="chk"><input id="away_enabled" type="checkbox"> 🚪 Режим «Поза домом»</label>
+        <label><span data-i18n="cfg.batt_wh">Ємність батареї (Вт·год)</span>
+          <input id="batt_wh" type="number" min="100" max="60000" step="10">
+          <span class="hint" data-i18n="cfg.batt_wh_hint">Напр. 51.2 В × 100 А·год = 5120</span>
+        </label>
+        <label><span data-i18n="cfg.reserve_soc">Нижній резерв заряду (%)</span>
+          <input id="reserve_soc" type="number" min="0" max="50" step="1">
+        </label>
       </div>
       <div class="row">
-        <label>Bot Token (@BotFather)
+        <label><span data-i18n="cfg.tariff_day">Тариф за 1 кВт·год (день / основний)</span>
+          <input id="tariff_day" type="number" min="0" max="10000" step="0.01" data-i18n-placeholder="cfg.tariff_day_ph" placeholder="0 = не рахувати">
+        </label>
+        <label><span data-i18n="cfg.tariff_night">Нічний тариф 23:00–07:00</span>
+          <input id="tariff_night" type="number" min="0" max="10000" step="0.01" data-i18n-placeholder="cfg.tariff_night_ph" placeholder="0 = єдиний тариф">
+        </label>
+      </div>
+    </section>
+
+    <section class="panel">
+      <h2 data-i18n="cfg.sec_outage">📅 Графік відключень</h2>
+      <div class="row">
+        <label><span data-i18n="cfg.out_region">Регіон</span>
+          <select id="outage_region">
+            <option value="" data-i18n="cfg.out_off">Вимкнено</option>
+            <option value="kyiv" data-i18n="cfg.out_kyiv">м. Київ</option>
+            <option value="kyiv-region" data-i18n="cfg.out_kyiv_reg">Київська обл.</option>
+          </select>
+        </label>
+        <label><span data-i18n="cfg.out_queue">Черга</span>
+          <select id="outage_queue">
+            <option value="1.1">1.1</option><option value="1.2">1.2</option>
+            <option value="2.1">2.1</option><option value="2.2">2.2</option>
+            <option value="3.1">3.1</option><option value="3.2">3.2</option>
+            <option value="4.1">4.1</option><option value="4.2">4.2</option>
+            <option value="5.1">5.1</option><option value="5.2">5.2</option>
+            <option value="6.1">6.1</option><option value="6.2">6.2</option>
+          </select>
+        </label>
+        <label><span data-i18n="cfg.out_warn">Нагадувати в Telegram за (хв)</span>
+          <input id="outage_warn_min" type="number" min="0" max="60" step="1" data-i18n-placeholder="cfg.out_warn_hint" placeholder="0 = вимкнено">
+          <span class="hint" data-i18n="cfg.out_warn_hint">0 = вимкнено</span>
+        </label>
+      </div>
+    </section>
+
+    <section class="panel">
+      <h2 data-i18n="cfg.sec_tg">🤖 Telegram-бот і режим «Поза домом»</h2>
+      <div class="row">
+        <label class="chk"><input id="tg_enabled" type="checkbox"> <span data-i18n="cfg.tg_en">Сповіщення Telegram</span></label>
+        <label class="chk"><input id="away_enabled" type="checkbox"> <span data-i18n="cfg.away_en">🚪 Режим «Поза домом»</span></label>
+      </div>
+      <div class="row">
+        <label><span data-i18n="cfg.tg_token">Bot Token (@BotFather)</span>
           <div class="pw-wrap">
-            <input id="tg_token" type="password" maxlength="64" placeholder="Порожнє = без змін">
-            <button type="button" class="pw-eye" onclick="togglePw(this)" aria-label="Показати або приховати"></button>
+            <input id="tg_token" type="password" maxlength="64" data-i18n-placeholder="cfg.keep_ph" placeholder="Порожнє = без змін">
+            <button type="button" class="pw-eye" onclick="togglePw(this)" aria-label="Toggle visibility"></button>
           </div>
           <span id="tgTokHint" class="hint"></span>
         </label>
@@ -201,159 +211,159 @@
       <div class="tg-access">
         <div class="tg-head">
           <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
-            <span>👥 Доступ і запрошення</span>
+            <span data-i18n="cfg.tg_access">👥 Доступ і запрошення</span>
             <span id="tgAccessCount" class="tg-count">0 / 10</span>
           </div>
           <div style="display:flex;gap:6px;flex-wrap:wrap;">
-            <button id="btnRefreshTg" type="button" class="btn btn-sec btn-sm" onclick="loadTgUsers()">🔄 Оновити</button>
-            <button id="btnResetTgUsers" type="button" class="btn btn-danger btn-sm" style="display:none;" onclick="resetAllTgUsers()">🗑 Очистити всіх</button>
+            <button id="btnRefreshTg" type="button" class="btn btn-sec btn-sm" onclick="loadTgUsers()" data-i18n="cfg.tg_refresh">🔄 Оновити</button>
+            <button id="btnResetTgUsers" type="button" class="btn btn-danger btn-sm" style="display:none;" onclick="resetAllTgUsers()" data-i18n="cfg.tg_clear_all">🗑 Очистити всіх</button>
           </div>
         </div>
 
-        <div id="tgNoTokNote" class="tg-note">
-          Спочатку вкажи Bot Token від @BotFather і натисни «Зберегти налаштування» внизу — після цього можна створити посилання-запрошення.
+        <div id="tgNoTokNote" class="tg-note" data-i18n="cfg.tg_no_tok">
+          Вкажіть Bot Token від @BotFather і збережіть налаштування внизу для створення посилань-запрошень.
         </div>
-        <div id="tgBootstrapNote" class="tg-note">
-          👑 Користувачів ще немає — перше посилання автоматично надасть роль <b>Власника</b>. Натисни кнопку нижче, відкрий посилання і тисни <b>Start</b> у Telegram.
+        <div id="tgBootstrapNote" class="tg-note" data-i18n-html="cfg.tg_bootstrap">
+          👑 Підключених користувачів ще немає — перше посилання автоматично надасть роль <b>Власника</b>. Створіть посилання нижче, відкрийте його і натисніть <b>Start</b> у Telegram.
         </div>
-        <div id="tgDisabledNote" class="tg-note">
-          ⚠️ Перемикач «Сповіщення Telegram» зараз вимкнено. Увімкни його й натисни «Зберегти налаштування», щоб бот приймав переходи за посиланням.
+        <div id="tgDisabledNote" class="tg-note" data-i18n="cfg.tg_disabled">
+          ⚠️ Перемикач «Сповіщення Telegram» вимкнено. Увімкніть його й збережіть налаштування для обробки переходів за посиланням.
         </div>
 
         <div class="actions" style="margin-top:8px;">
-          <button id="btnInvUser" type="button" class="btn btn-sec btn-sm" onclick="createTgInvite('user')">👤 Посилання для користувача</button>
-          <button id="btnInvAdmin" type="button" class="btn btn-primary btn-sm" onclick="createTgInvite('admin')">🔑 Посилання для адміна</button>
+          <button id="btnInvUser" type="button" class="btn btn-sec btn-sm" onclick="createTgInvite('user')" data-i18n="cfg.inv_user">👤 Посилання для користувача</button>
+          <button id="btnInvAdmin" type="button" class="btn btn-primary btn-sm" onclick="createTgInvite('admin')" data-i18n="cfg.inv_admin">🔑 Посилання для адміна</button>
         </div>
-        <span class="hint" style="display:block;margin-top:6px;">
+        <span class="hint" style="display:block;margin-top:6px;" data-i18n="cfg.inv_hint">
           Посилання одноразові (діють 15 хв) і працюють у приватному чаті з ботом — Chat ID вводити не потрібно.
         </span>
 
         <div id="tgInvBox" class="tg-inv-box">
           <div class="tg-inv-top">
-            <span id="tgInvMeta">Одноразове посилання</span>
+            <span id="tgInvMeta" data-i18n="cfg.inv_meta">Одноразове посилання</span>
             <span id="tgInvTtl" class="tg-ttl">15:00</span>
           </div>
           <div class="tg-link-row">
             <input id="tgInvUrl" type="text" readonly value="">
-            <button id="btnCopyInv" type="button" class="btn btn-sec btn-sm" onclick="copyInviteUrl()">📋 Копіювати</button>
-            <a id="tgInvOpen" class="btn btn-primary btn-sm" href="#" target="_blank" rel="noopener" style="display:none;">↗ Відкрити</a>
+            <button id="btnCopyInv" type="button" class="btn btn-sec btn-sm" onclick="copyInviteUrl()" data-i18n="cfg.inv_copy">📋 Копіювати</button>
+            <a id="tgInvOpen" class="btn btn-primary btn-sm" href="#" target="_blank" rel="noopener" style="display:none;" data-i18n="cfg.inv_open">↗ Відкрити</a>
           </div>
           <div id="tgInvWarn" class="tg-note" style="margin-bottom:0;"></div>
         </div>
 
         <div id="tgUsersList" class="tg-users">
-          <div class="tg-empty">Завантаження списку...</div>
+          <div class="tg-empty" data-i18n="common.loading">Завантаження...</div>
         </div>
       </div>
 
       <div class="row grid-2">
-        <label>Поріг АКБ 1 (%)
+        <label><span data-i18n="cfg.soc1">Поріг АКБ 1 (%)</span>
           <input id="tg_low_soc1" type="number" min="0" max="95">
         </label>
-        <label>Поріг АКБ 2 — критичний (%)
+        <label><span data-i18n="cfg.soc2">Поріг АКБ 2 — критичний (%)</span>
           <input id="tg_low_soc2" type="number" min="0" max="95">
         </label>
-        <label>Тихі години: з (год)
+        <label><span data-i18n="cfg.qs">Тихі години: з (год)</span>
           <input id="tg_quiet_start" type="number" min="0" max="23">
         </label>
-        <label>Тихі години: до (год)
+        <label><span data-i18n="cfg.qe">Тихі години: до (год)</span>
           <input id="tg_quiet_end" type="number" min="0" max="23">
         </label>
       </div>
 
       <div id="awayParams" class="row" style="margin-top:12px;">
-        <label>Поза домом: поріг навантаження (Вт)
+        <label><span data-i18n="cfg.away_w">Поза домом: поріг навантаження (Вт)</span>
           <input id="away_max_load_w" type="number" min="50" max="10000" step="1">
         </label>
-        <label>Поза домом: затримка (хв)
+        <label><span data-i18n="cfg.away_m">Поза домом: затримка (хв)</span>
           <input id="away_delay_min" type="number" min="1" max="120" step="1">
         </label>
       </div>
 
       <details class="sub-det" id="awayAdv">
         <summary>
-          <span>⚙️ Розширені налаштування «Поза домом»</span>
+          <span data-i18n="cfg.away_adv">⚙️ Розширені налаштування «Поза домом»</span>
           <span id="awayAdvBadge" class="tg-count" style="display:none;"></span>
         </summary>
         <div class="sub-det-body">
           <div>
-            <div class="sub-title">🚨 Екстрене сповіщення (паралельне)</div>
+            <div class="sub-title" data-i18n="cfg.away_fast_title">🚨 Екстрене сповіщення (паралельне)</div>
             <div class="row">
-              <label>Екстрений поріг (Вт)
-                <input id="away_fast_load_w" type="number" min="0" max="10000" step="1" placeholder="0 = вимкнено">
-                <span class="hint">0 = вимкнено. Працює, якщо вище за основний поріг</span>
+              <label><span data-i18n="cfg.away_fast_w">Екстрений поріг (Вт)</span>
+                <input id="away_fast_load_w" type="number" min="0" max="10000" step="1" data-i18n-placeholder="cfg.out_warn_hint" placeholder="0 = вимкнено">
+                <span class="hint" data-i18n="cfg.away_fast_w_hint">0 = вимкнено. Працює, якщо вище за основний поріг</span>
               </label>
-              <label>Екстрена затримка (хв)
+              <label><span data-i18n="cfg.away_fast_m">Екстрена затримка (хв)</span>
                 <input id="away_fast_delay_min" type="number" min="1" max="60" step="1">
-                <span class="hint">Напр. 1500 Вт / 1 хв — для праски чи обігрівача</span>
+                <span class="hint" data-i18n="cfg.away_fast_m_hint">Напр. 1500 Вт / 1 хв для потужних приладів</span>
               </label>
             </div>
           </div>
 
           <div>
-            <div class="sub-title">⚡ Пресети кнопок у Telegram-боті (Вт / хв)</div>
+            <div class="sub-title" data-i18n="cfg.presets_title">⚡ Пресети кнопок у Telegram-боті (Вт / хв)</div>
             <div class="presets-grid">
               <div class="preset-item">
                 <span class="preset-num">#1</span>
-                <input id="pr_w_0" type="number" min="0" max="10000" step="1" placeholder="Вт (0=прихов.)">
-                <input id="pr_m_0" type="number" min="1" max="120" step="1" placeholder="хв">
+                <input id="pr_w_0" type="number" min="0" max="10000" step="1" data-i18n-placeholder="cfg.pr_w_ph" placeholder="Вт (0=прихов.)">
+                <input id="pr_m_0" type="number" min="1" max="120" step="1" data-i18n-placeholder="cfg.pr_m_ph" placeholder="хв">
               </div>
               <div class="preset-item">
                 <span class="preset-num">#2</span>
-                <input id="pr_w_1" type="number" min="0" max="10000" step="1" placeholder="Вт (0=прихов.)">
-                <input id="pr_m_1" type="number" min="1" max="120" step="1" placeholder="хв">
+                <input id="pr_w_1" type="number" min="0" max="10000" step="1" data-i18n-placeholder="cfg.pr_w_ph" placeholder="Вт (0=прихов.)">
+                <input id="pr_m_1" type="number" min="1" max="120" step="1" data-i18n-placeholder="cfg.pr_m_ph" placeholder="хв">
               </div>
               <div class="preset-item">
                 <span class="preset-num">#3</span>
-                <input id="pr_w_2" type="number" min="0" max="10000" step="1" placeholder="Вт (0=прихов.)">
-                <input id="pr_m_2" type="number" min="1" max="120" step="1" placeholder="хв">
+                <input id="pr_w_2" type="number" min="0" max="10000" step="1" data-i18n-placeholder="cfg.pr_w_ph" placeholder="Вт (0=прихов.)">
+                <input id="pr_m_2" type="number" min="1" max="120" step="1" data-i18n-placeholder="cfg.pr_m_ph" placeholder="хв">
               </div>
               <div class="preset-item">
                 <span class="preset-num">#4</span>
-                <input id="pr_w_3" type="number" min="0" max="10000" step="1" placeholder="Вт (0=прихов.)">
-                <input id="pr_m_3" type="number" min="1" max="120" step="1" placeholder="хв">
+                <input id="pr_w_3" type="number" min="0" max="10000" step="1" data-i18n-placeholder="cfg.pr_w_ph" placeholder="Вт (0=прихов.)">
+                <input id="pr_m_3" type="number" min="1" max="120" step="1" data-i18n-placeholder="cfg.pr_m_ph" placeholder="хв">
               </div>
             </div>
-            <span class="hint" style="display:block;margin-top:6px;">Вкажи 0 у полі «Вт», щоб приховати зайву кнопку в боті.</span>
+            <span class="hint" style="display:block;margin-top:6px;" data-i18n="cfg.presets_hint">Значення 0 у полі «Вт» приховує кнопку в боті.</span>
           </div>
 
           <div class="auto-box">
             <label class="chk" style="padding-top:0;">
-              <input id="away_auto" type="checkbox"> 📱 Авто-перемикання за роутером (OpenWrt / API)
+              <input id="away_auto" type="checkbox"> <span data-i18n="cfg.away_auto">📱 Авто-перемикання за роутером (OpenWrt / API)</span>
             </label>
-            <span class="hint" style="display:block;margin-top:5px;">
-              Потрібен зовнішній скрипт на роутері, який надсилає статус на <code>/api/presence</code>. Якщо у вас звичайний роутер — залиште вимкненим.
+            <span class="hint" style="display:block;margin-top:5px;" data-i18n-html="cfg.away_auto_hint">
+              Потрібен зовнішній скрипт на роутері, який надсилає статус на <code>/api/presence</code>. Для звичайного роутера залиште вимкненим.
             </span>
           </div>
         </div>
       </details>
 
       <div class="actions">
-        <button type="button" class="btn btn-sec" onclick="sendTgTest()">📨 Тест у Telegram</button>
+        <button type="button" class="btn btn-sec" onclick="sendTgTest()" data-i18n="cfg.tg_test">📨 Тест у Telegram</button>
       </div>
     </section>
 
     <details class="panel">
-      <summary>🌐 Мережа та час</summary>
+      <summary data-i18n="cfg.sec_net">🌐 Мережа та час</summary>
       <div class="det-body">
         <div class="row">
-          <label>Wi-Fi SSID
-            <input id="wifi_ssid" type="text" maxlength="32" placeholder="Назва мережі">
+          <label><span data-i18n="cfg.wifi_ssid">Wi-Fi SSID</span>
+            <input id="wifi_ssid" type="text" maxlength="32" data-i18n-placeholder="cfg.wifi_ssid_ph" placeholder="Назва мережі">
           </label>
-          <label>Пароль Wi-Fi
+          <label><span data-i18n="cfg.wifi_pass">Пароль Wi-Fi</span>
             <div class="pw-wrap">
-              <input id="wifi_pass" type="password" maxlength="64" placeholder="Порожнє = без змін">
-              <button type="button" class="pw-eye" onclick="togglePw(this)" aria-label="Показати або приховати"></button>
+              <input id="wifi_pass" type="password" maxlength="64" data-i18n-placeholder="cfg.keep_ph" placeholder="Порожнє = без змін">
+              <button type="button" class="pw-eye" onclick="togglePw(this)" aria-label="Toggle visibility"></button>
             </div>
             <span id="wifiPassHint" class="hint"></span>
           </label>
         </div>
         <div class="row">
-          <label>Мережеве імʼя (Hostname / .local)
-            <input id="hostname" type="text" maxlength="32" placeholder="Порожнє = must-XXXX">
+          <label><span data-i18n="cfg.hostname">Мережеве імʼя (Hostname / .local)</span>
+            <input id="hostname" type="text" maxlength="32" data-i18n-placeholder="cfg.hostname_ph" placeholder="Порожнє = must-XXXX">
             <span id="hostHint" class="hint"></span>
           </label>
-          <label>Сервер часу (NTP)
+          <label><span data-i18n="cfg.ntp">Сервер часу (NTP)</span>
             <input id="ntp_server" type="text" maxlength="64" placeholder="pool.ntp.org">
           </label>
         </div>
@@ -361,15 +371,15 @@
     </details>
 
     <details class="panel">
-      <summary>🔌 Modbus RS485</summary>
+      <summary data-i18n="cfg.sec_mb">🔌 Modbus RS485</summary>
       <div class="det-body">
         <div class="row">
-          <label>Slave ID інвертора
+          <label><span data-i18n="cfg.slave_id">Slave ID інвертора</span>
             <input id="slave_id" type="number" min="1" max="247" step="1">
           </label>
-          <label>Швидкість (Baud Rate)
+          <label><span data-i18n="cfg.baud">Швидкість (Baud Rate)</span>
             <select id="baud_rate">
-              <option value="19200">19200 (стандарт MUST)</option>
+              <option value="19200" data-i18n="cfg.baud_std">19200 (стандарт MUST)</option>
               <option value="9600">9600</option>
               <option value="38400">38400</option>
             </select>
@@ -379,25 +389,25 @@
     </details>
 
     <details class="panel" id="secDetails">
-      <summary>🔐 Безпека (логін: admin)</summary>
+      <summary data-i18n="cfg.sec_sec">🔐 Безпека (логін: admin)</summary>
       <div class="det-body">
         <div class="row">
-          <label>Поточний пароль
+          <label><span data-i18n="cfg.cur_pass">Поточний пароль</span>
             <div class="pw-wrap">
-              <input id="current_admin_pass" type="password" maxlength="32" placeholder="Потрібен для зміни">
-              <button type="button" class="pw-eye" onclick="togglePw(this)" aria-label="Показати або приховати"></button>
+              <input id="current_admin_pass" type="password" maxlength="32" data-i18n-placeholder="cfg.cur_pass_ph" placeholder="Потрібен для зміни">
+              <button type="button" class="pw-eye" onclick="togglePw(this)" aria-label="Toggle visibility"></button>
             </div>
           </label>
-          <label>Новий пароль (мін. 4 символи)
+          <label><span data-i18n="cfg.new_pass">Новий пароль (мін. 4 символи)</span>
             <div class="pw-wrap">
-              <input id="admin_pass" type="password" maxlength="32" placeholder="Порожнє = без змін">
-              <button type="button" class="pw-eye" onclick="togglePw(this)" aria-label="Показати або приховати"></button>
+              <input id="admin_pass" type="password" maxlength="32" data-i18n-placeholder="cfg.keep_ph" placeholder="Порожнє = без змін">
+              <button type="button" class="pw-eye" onclick="togglePw(this)" aria-label="Toggle visibility"></button>
             </div>
           </label>
-          <label>Повторити пароль
+          <label><span data-i18n="cfg.conf_pass">Повторити пароль</span>
             <div class="pw-wrap">
-              <input id="confirm_admin_pass" type="password" maxlength="32" placeholder="Підтвердження">
-              <button type="button" class="pw-eye" onclick="togglePw(this)" aria-label="Показати або приховати"></button>
+              <input id="confirm_admin_pass" type="password" maxlength="32" data-i18n-placeholder="cfg.conf_pass_ph" placeholder="Підтвердження">
+              <button type="button" class="pw-eye" onclick="togglePw(this)" aria-label="Toggle visibility"></button>
             </div>
           </label>
         </div>
@@ -405,28 +415,30 @@
     </details>
 
     <details class="panel">
-      <summary>🛠️ Система</summary>
+      <summary data-i18n="cfg.sec_sys">🛠️ Система</summary>
       <div class="det-body">
         <div class="actions" style="margin-top:0;">
-          <button type="button" class="btn btn-sec" onclick="sysAction('/api/system/reboot', 'Перезавантажити ESP32?')">🔄 Перезавантажити</button>
-          <button type="button" class="btn btn-sec" onclick="sysAction('/api/system/reset-stats', 'Очистити всю статистику кВт·год?')">🗑️ Очистити статистику</button>
-          <button type="button" class="btn btn-sec" onclick="sysAction('/api/system/reset-password', 'Скинути пароль налаштувань і оновлень на стандартний (admin)?')">🔑 Скинути пароль</button>
-          <button type="button" class="btn btn-danger" onclick="sysAction('/api/system/factory-reset', 'Скинути всі налаштування (Wi-Fi, паролі, тариф, користувачів Telegram) до заводських?')">⚠️ Скинути все</button>
+          <button type="button" class="btn btn-sec" onclick="sysAction('/api/system/reboot', 'cfg.cfm_reboot')" data-i18n="cfg.btn_reboot">🔄 Перезавантажити</button>
+          <button type="button" class="btn btn-sec" onclick="sysAction('/api/system/reset-stats', 'cfg.cfm_reset_stats')" data-i18n="cfg.btn_reset_stats">🗑️ Очистити статистику</button>
+          <button type="button" class="btn btn-sec" onclick="sysAction('/api/system/reset-password', 'cfg.cfm_reset_pass')" data-i18n="cfg.btn_reset_pass">🔑 Скинути пароль</button>
+          <button type="button" class="btn btn-danger" onclick="sysAction('/api/system/factory-reset', 'cfg.cfm_factory')" data-i18n="cfg.btn_factory">⚠️ Скинути все</button>
         </div>
-        <p class="hint" style="margin-top:10px;">Апаратне скидання: затисни кнопку BOOT на платі на 5 секунд.</p>
+        <p class="hint" style="margin-top:10px;" data-i18n="cfg.boot_hint">Апаратне скидання: утримуйте кнопку BOOT на платі протягом 5 секунд.</p>
       </div>
     </details>
 
     <div class="save-bar">
       <div class="save-bar-inner">
-        <button id="saveBtn" type="submit" class="btn btn-primary">💾 Зберегти налаштування</button>
+        <button id="saveBtn" type="submit" class="btn btn-primary" data-i18n="cfg.save_btn">💾 Зберегти налаштування</button>
         <span id="status" class="status"></span>
       </div>
     </div>
   </form>
 
+<script src="/i18n.js"></script>
 <script>
 const $ = id => document.getElementById(id);
+const t = (k, v) => I18N.t(k, v);
 
 const EYE_OPEN_SVG = '<svg viewBox="0 0 24 24"><path d="M1 12s4-7 11-7 11 7 11 7-4 7-11 7S1 12 1 12z"/><circle cx="12" cy="12" r="3"/></svg>';
 const EYE_OFF_SVG  = '<svg viewBox="0 0 24 24"><path d="M17.94 17.94A10.94 10.94 0 0 1 12 19c-7 0-11-7-11-7a21.8 21.8 0 0 1 5.06-5.94"/><path d="M9.9 4.24A10.94 10.94 0 0 1 12 5c7 0 11 7 11 7a21.8 21.8 0 0 1-3.17 4.49"/><path d="M14.12 14.12a3 3 0 1 1-4.24-4.24"/><line x1="1" y1="1" x2="23" y2="23"/></svg>';
@@ -444,6 +456,10 @@ function togglePw(btn) {
 let savedTgTokenSet = false;
 let savedTgEnabled = false;
 let savedBotUsername = '';
+let lastSettingsData = null;
+let lastUsersData = null;
+let lastBootstrapNeeded = false;
+let lastInviteData = null;
 let tgUsersRetryTimer = null;
 let inviteTimer = null;
 let inviteExpiresAtMs = 0;
@@ -462,8 +478,8 @@ function syncAwayBadge() {
   const badge = $('awayAdvBadge');
   const parts = [];
   const fastW = numInt('away_fast_load_w', 0);
-  if (fastW > 0) parts.push('Екстр. ' + fastW + ' Вт');
-  if ($('away_auto').checked) parts.push('Авто');
+  if (fastW > 0) parts.push(t('cfg.badge_emerg', { w: fastW }));
+  if ($('away_auto').checked) parts.push(t('cfg.badge_auto'));
   if (parts.length > 0) {
     badge.textContent = parts.join(' · ');
     badge.style.display = 'inline-block';
@@ -477,29 +493,30 @@ $('away_fast_load_w').addEventListener('input', syncAwayBadge);
 
 function updateTgTokHint(tokenSet, botUsername) {
   if (!tokenSet) {
-    $('tgTokHint').textContent = 'Токен не задано';
+    $('tgTokHint').textContent = t('cfg.tok_none');
   } else if (botUsername) {
-    $('tgTokHint').textContent = 'Токен збережено (@' + botUsername + ')';
+    $('tgTokHint').textContent = t('cfg.tok_saved_bot', { bot: botUsername });
   } else {
-    $('tgTokHint').textContent = 'Токен збережено';
+    $('tgTokHint').textContent = t('cfg.tok_saved');
   }
 }
 
 function syncTgAccessControls(bootstrapNeeded) {
+  lastBootstrapNeeded = !!bootstrapNeeded;
   const hasTok = savedTgTokenSet;
   $('tgNoTokNote').style.display = hasTok ? 'none' : 'block';
-  $('tgBootstrapNote').style.display = (hasTok && bootstrapNeeded) ? 'block' : 'none';
+  $('tgBootstrapNote').style.display = (hasTok && lastBootstrapNeeded) ? 'block' : 'none';
   $('tgDisabledNote').style.display = (hasTok && !savedTgEnabled) ? 'block' : 'none';
 
   $('btnInvUser').disabled = !hasTok;
   $('btnInvAdmin').disabled = !hasTok;
 
-  if (bootstrapNeeded) {
+  if (lastBootstrapNeeded) {
     $('btnInvUser').style.display = 'none';
-    $('btnInvAdmin').textContent = '👑 Посилання для власника';
+    $('btnInvAdmin').textContent = t('cfg.inv_owner');
   } else {
     $('btnInvUser').style.display = 'inline-flex';
-    $('btnInvAdmin').textContent = '🔑 Посилання для адміна';
+    $('btnInvAdmin').textContent = t('cfg.inv_admin');
   }
 }
 
@@ -509,6 +526,7 @@ function hideInviteBox() {
     inviteTimer = null;
   }
   inviteExpiresAtMs = 0;
+  lastInviteData = null;
   $('tgInvBox').style.display = 'none';
   $('tgInvUrl').value = '';
   $('tgInvOpen').style.display = 'none';
@@ -524,7 +542,7 @@ function tickInviteCountdown() {
     el.textContent = '⏳ ' + mm + ':' + ss;
     el.className = 'tg-ttl';
   } else {
-    el.textContent = 'Протерміновано';
+    el.textContent = t('cfg.inv_expired');
     el.className = 'tg-ttl exp';
     $('btnCopyInv').disabled = true;
     $('tgInvOpen').style.display = 'none';
@@ -535,19 +553,53 @@ function tickInviteCountdown() {
   }
 }
 
+function renderInviteBox(d) {
+  if (!d) return;
+  const isAdmin = d.role === 'admin';
+  $('tgInvMeta').textContent = d.bootstrap
+    ? t('cfg.inv_meta_owner')
+    : (isAdmin ? t('cfg.inv_meta_admin') : t('cfg.inv_meta_user'));
+
+  const warns = [];
+  const openLink = $('tgInvOpen');
+  if (d.url && d.url.startsWith('https://t.me/')) {
+    $('tgInvUrl').value = d.url;
+    openLink.href = d.url;
+    openLink.style.display = 'inline-flex';
+    $('btnCopyInv').textContent = t('cfg.inv_copy');
+  } else {
+    $('tgInvUrl').value = '/start ' + (d.token || '');
+    openLink.style.display = 'none';
+    $('btnCopyInv').textContent = t('cfg.inv_copy_cmd');
+    warns.push(t('cfg.inv_no_uname'));
+  }
+
+  if (!d.tg_enabled) warns.push(t('cfg.inv_tg_off'));
+
+  const warnEl = $('tgInvWarn');
+  if (warns.length > 0) {
+    warnEl.textContent = '⚠️ ' + warns.join(' ');
+    warnEl.style.display = 'block';
+  } else {
+    warnEl.style.display = 'none';
+  }
+}
+
 function roleIcon(role) {
   if (role === 'Owner') return '👑';
   if (role === 'Admin') return '🔑';
   return '👤';
 }
 
-function roleLabelUk(role) {
-  if (role === 'Owner') return 'Власник';
-  if (role === 'Admin') return 'Адмін';
-  return 'Користувач';
+function roleLabel(role) {
+  if (role === 'Owner') return t('cfg.role_owner');
+  if (role === 'Admin') return t('cfg.role_admin');
+  return t('cfg.role_user');
 }
 
 function renderTgUsers(data) {
+  if (!data) return;
+  lastUsersData = data;
   const users = Array.isArray(data.users) ? data.users : [];
   const maxUsers = data.max_users || 10;
   const count = typeof data.count === 'number' ? data.count : users.length;
@@ -568,7 +620,7 @@ function renderTgUsers(data) {
   if (users.length === 0) {
     const empty = document.createElement('div');
     empty.className = 'tg-empty';
-    empty.textContent = 'Підключених користувачів поки немає.';
+    empty.textContent = t('cfg.users_empty');
     list.appendChild(empty);
     return;
   }
@@ -590,18 +642,26 @@ function renderTgUsers(data) {
     const badge = document.createElement('span');
     const roleLow = (u.role || 'User').toLowerCase();
     badge.className = 'tg-badge ' + (roleLow === 'owner' || roleLow === 'admin' ? roleLow : 'user');
-    badge.textContent = roleLabelUk(u.role);
+    badge.textContent = roleLabel(u.role);
+
+    info.append(icon, name, badge);
+
+    if (u.lang && u.lang !== 'auto') {
+      const lBadge = document.createElement('span');
+      lBadge.className = 'tg-badge user';
+      lBadge.textContent = u.lang.toUpperCase();
+      info.append(lBadge);
+    }
 
     const idSpan = document.createElement('span');
     idSpan.className = 'tg-user-id';
     idSpan.textContent = u.chat_id || '';
-
-    info.append(icon, name, badge, idSpan);
+    info.append(idSpan);
 
     const delBtn = document.createElement('button');
     delBtn.type = 'button';
     delBtn.className = 'btn btn-danger btn-sm';
-    delBtn.textContent = '🗑 Видалити';
+    delBtn.textContent = t('cfg.del_btn');
     delBtn.addEventListener('click', () => deleteTgUser(u));
 
     row.append(info, delBtn);
@@ -620,24 +680,24 @@ async function loadTgUsers() {
     list.replaceChildren();
     const err = document.createElement('div');
     err.className = 'tg-empty';
-    err.textContent = 'Не вдалося завантажити список користувачів.';
+    err.textContent = t('cfg.users_err');
     list.appendChild(err);
   }
 }
 
 async function createTgInvite(role) {
   if ($('tg_token').value.trim().length > 0) {
-    setStatus('Спочатку натисни «Зберегти налаштування», щоб застосувати новий Bot Token', 'err');
+    setStatus(t('cfg.st_save_tok_first'), 'err');
     return;
   }
   if (!savedTgTokenSet) {
-    setStatus('Спочатку збережи Bot Token', 'err');
+    setStatus(t('cfg.st_no_tok'), 'err');
     return;
   }
 
   $('btnInvUser').disabled = true;
   $('btnInvAdmin').disabled = true;
-  setStatus('Створюємо одноразове посилання...');
+  setStatus(t('cfg.st_creating_inv'));
 
   try {
     const r = await fetch('/api/telegram/invite', {
@@ -647,43 +707,17 @@ async function createTgInvite(role) {
     });
     const d = await r.json();
     if (!r.ok || !d.ok) {
-      setStatus('Помилка: ' + (d.error || r.status), 'err');
+      setStatus(t('common.err_prefix', { msg: d.error || r.status }), 'err');
       return;
     }
 
-    const isAdmin = d.role === 'admin';
-    const label = d.bootstrap ? 'Перше підключення (Власник)' : (isAdmin ? 'Запрошення для адміна' : 'Запрошення для користувача');
-    $('tgInvMeta').textContent = (d.bootstrap ? '👑 ' : (isAdmin ? '🔑 ' : '👤 ')) + label;
-
-    const warns = [];
-    const openLink = $('tgInvOpen');
-    if (d.url && d.url.startsWith('https://t.me/')) {
-      $('tgInvUrl').value = d.url;
-      openLink.href = d.url;
-      openLink.style.display = 'inline-flex';
-      $('btnCopyInv').textContent = '📋 Копіювати';
-      if (d.bot_username) {
-        savedBotUsername = d.bot_username;
-        updateTgTokHint(savedTgTokenSet, savedBotUsername);
-      }
-    } else {
-      $('tgInvUrl').value = '/start ' + (d.token || '');
-      openLink.style.display = 'none';
-      $('btnCopyInv').textContent = '📋 Копіювати команду';
-      warns.push('Імʼя бота ще не отримано від Telegram. Це команда для приватного чату з ботом (не для браузера) — або зачекай кілька секунд і створи посилання ще раз.');
+    if (d.bot_username) {
+      savedBotUsername = d.bot_username;
+      updateTgTokHint(savedTgTokenSet, savedBotUsername);
     }
 
-    if (!d.tg_enabled) {
-      warns.push('Перемикач «Сповіщення Telegram» вимкнено — увімкни й збережи, щоб бот обробив /start.');
-    }
-
-    const warnEl = $('tgInvWarn');
-    if (warns.length > 0) {
-      warnEl.textContent = '⚠️ ' + warns.join(' ');
-      warnEl.style.display = 'block';
-    } else {
-      warnEl.style.display = 'none';
-    }
+    lastInviteData = d;
+    renderInviteBox(d);
 
     $('btnCopyInv').disabled = false;
     $('tgInvBox').style.display = 'block';
@@ -693,9 +727,9 @@ async function createTgInvite(role) {
     tickInviteCountdown();
     inviteTimer = setInterval(tickInviteCountdown, 1000);
 
-    setStatus('Одноразове посилання створено!', 'ok');
+    setStatus(t('cfg.st_inv_ok'), 'ok');
   } catch (_) {
-    setStatus('Помилка зʼєднання з ESP32', 'err');
+    setStatus(t('common.err_conn'), 'err');
   } finally {
     $('btnInvUser').disabled = !savedTgTokenSet;
     $('btnInvAdmin').disabled = !savedTgTokenSet;
@@ -720,21 +754,23 @@ async function copyInviteUrl() {
     try { copied = document.execCommand('copy'); } catch (_) {}
   }
   if (copied) {
-    setStatus('Скопійовано!', 'ok');
+    setStatus(t('cfg.st_copied'), 'ok');
     const b = $('btnCopyInv');
-    const old = b.textContent;
-    b.textContent = '✓ Скопійовано';
-    setTimeout(() => { b.textContent = old; }, 1600);
+    b.textContent = t('cfg.inv_copied');
+    setTimeout(() => {
+      const isUrl = lastInviteData && lastInviteData.url && lastInviteData.url.startsWith('https://t.me/');
+      b.textContent = isUrl ? t('cfg.inv_copy') : t('cfg.inv_copy_cmd');
+    }, 1600);
   } else {
-    setStatus('Не вдалося скопіювати автоматично — скопіюй із поля вручну', 'err');
+    setStatus(t('cfg.st_copy_err'), 'err');
   }
 }
 
 async function deleteTgUser(u) {
   const label = u.label || u.chat_id;
   const msg = u.role === 'Owner'
-    ? 'Видалити власника «' + label + '»? Якщо є інші адміни, роль власника перейде першому з них.'
-    : 'Видалити доступ для «' + label + '» (' + roleLabelUk(u.role) + ')?';
+    ? t('cfg.cfm_del_owner', { label })
+    : t('cfg.cfm_del_user', { label, role: roleLabel(u.role) });
   if (!confirm(msg)) return;
 
   try {
@@ -745,18 +781,18 @@ async function deleteTgUser(u) {
     });
     const d = await r.json();
     if (!r.ok || !d.ok) {
-      setStatus('Помилка: ' + (d.error || r.status), 'err');
+      setStatus(t('common.err_prefix', { msg: d.error || r.status }), 'err');
       return;
     }
-    setStatus('Користувача видалено.', 'ok');
+    setStatus(t('cfg.st_user_del'), 'ok');
     await loadTgUsers();
   } catch (_) {
-    setStatus('Помилка зʼєднання з ESP32', 'err');
+    setStatus(t('common.err_conn'), 'err');
   }
 }
 
 async function resetAllTgUsers() {
-  if (!confirm('Видалити всіх користувачів Telegram-бота? Після цього знадобиться нове посилання для підключення.')) return;
+  if (!confirm(t('cfg.cfm_reset_users'))) return;
   try {
     const r = await fetch('/api/telegram/users/delete', {
       method: 'POST',
@@ -765,29 +801,56 @@ async function resetAllTgUsers() {
     });
     const d = await r.json();
     if (!r.ok || !d.ok) {
-      setStatus('Помилка: ' + (d.error || r.status), 'err');
+      setStatus(t('common.err_prefix', { msg: d.error || r.status }), 'err');
       return;
     }
     hideInviteBox();
-    setStatus('Список користувачів очищено.', 'ok');
+    setStatus(t('cfg.st_users_clr'), 'ok');
     await loadTgUsers();
   } catch (_) {
-    setStatus('Помилка зʼєднання з ESP32', 'err');
+    setStatus(t('common.err_conn'), 'err');
   }
+}
+
+function renderDynamicHints() {
+  if (!lastSettingsData) return;
+  const d = lastSettingsData;
+  $('wifiPassHint').textContent = d.wifi_pass_set ? t('cfg.pass_saved') : t('cfg.pass_none');
+  $('hostHint').textContent = d.hostname ? t('cfg.host_hint', { host: d.hostname }) : t('cfg.host_hint_auto');
+  document.title = d.hostname ? t('cfg.title_host', { host: d.hostname }) : t('cfg.title');
+  updateTgTokHint(savedTgTokenSet, savedBotUsername);
+  syncTgAccessControls(lastBootstrapNeeded);
+  syncAwayBadge();
+}
+
+function populateLangSelect(langs, activeCode) {
+  const sel = $('lang');
+  const list = (Array.isArray(langs) && langs.length > 0)
+    ? langs
+    : [{ code: 'uk', name: 'Українська', flag: '🇺🇦' }, { code: 'en', name: 'English', flag: '🇬🇧' }];
+  sel.replaceChildren();
+  for (const item of list) {
+    const opt = document.createElement('option');
+    opt.value = item.code;
+    opt.textContent = item.flag ? `${item.flag} ${item.name}` : item.name;
+    sel.appendChild(opt);
+  }
+  sel.value = activeCode || I18N.lang || 'uk';
 }
 
 async function loadSettings() {
   try {
     const r = await fetch('/api/settings', { cache: 'no-store' });
     const d = await r.json();
+    lastSettingsData = d;
+    if (d.lang) await I18N.load(d.lang);
+
+    populateLangSelect(d.langs, d.lang);
     $('defPassWarn').style.display = d.is_default_pass ? 'block' : 'none';
     if (d.is_default_pass) $('secDetails').open = true;
     $('wifi_ssid').value           = d.wifi_ssid || '';
-    $('wifiPassHint').textContent  = d.wifi_pass_set ? 'Пароль збережено' : 'Пароль не задано';
     $('ntp_server').value          = d.ntp_server || 'pool.ntp.org';
     $('hostname').value            = d.hostname || '';
-    $('hostHint').textContent      = d.hostname ? ('Адреса в мережі: http://' + d.hostname + '.local') : 'Порожнє = авто-імʼя must-XXXX';
-    if (d.hostname) document.title = 'Налаштування — ' + d.hostname;
     $('batt_wh').value             = d.batt_wh;
     $('reserve_soc').value         = d.reserve_soc;
     $('tariff_day').value          = d.tariff_day;
@@ -798,8 +861,7 @@ async function loadSettings() {
     savedTgTokenSet                = !!d.tg_token_set;
     savedTgEnabled                 = !!d.tg_enabled;
     savedBotUsername               = d.tg_bot_username || '';
-    updateTgTokHint(savedTgTokenSet, savedBotUsername);
-    syncTgAccessControls(!!d.tg_bootstrap_needed);
+    lastBootstrapNeeded            = !!d.tg_bootstrap_needed;
     $('tg_low_soc1').value         = d.tg_low_soc1;
     $('tg_low_soc2').value         = d.tg_low_soc2;
     $('tg_quiet_start').value      = d.tg_quiet_start;
@@ -810,9 +872,9 @@ async function loadSettings() {
     $('away_delay_min').value      = d.away_delay_min;
     $('away_fast_load_w').value    = d.away_fast_load_w ?? 1500;
     $('away_fast_delay_min').value = d.away_fast_delay_min ?? 1;
-    $('outage_region').value   = d.outage_region || '';
-    $('outage_queue').value    = d.outage_queue || '1.1';
-    $('outage_warn_min').value = d.outage_warn_min ?? 15;
+    $('outage_region').value       = d.outage_region || '';
+    $('outage_queue').value        = d.outage_queue || '1.1';
+    $('outage_warn_min').value     = d.outage_warn_min ?? 15;
 
     const presets = Array.isArray(d.away_presets) ? d.away_presets : [];
     for (let i = 0; i < 4; i++) {
@@ -821,10 +883,10 @@ async function loadSettings() {
       $('pr_m_' + i).value = p.m ?? 10;
     }
 
-    syncAwayBadge();
+    renderDynamicHints();
     await loadTgUsers();
   } catch (_) {
-    setStatus('Не вдалося завантажити налаштування', 'err');
+    setStatus(t('cfg.st_load_err'), 'err');
   }
 }
 
@@ -837,15 +899,15 @@ $('cfgForm').addEventListener('submit', async e => {
 
   if (newPass.length > 0 || confPass.length > 0) {
     if (!curPass) {
-      setStatus('Введіть поточний пароль для його зміни', 'err');
+      setStatus(t('cfg.st_need_cur_pass'), 'err');
       return;
     }
     if (newPass.length < 4) {
-      setStatus('Новий пароль має містити мінімум 4 символи', 'err');
+      setStatus(t('cfg.st_short_pass'), 'err');
       return;
     }
     if (newPass !== confPass) {
-      setStatus('Нові паролі не збігаються', 'err');
+      setStatus(t('cfg.st_pass_mismatch'), 'err');
       return;
     }
   }
@@ -853,7 +915,7 @@ $('cfgForm').addEventListener('submit', async e => {
   const tgTokInput = $('tg_token').value.trim();
 
   $('saveBtn').disabled = true;
-  setStatus('Збереження...');
+  setStatus(t('cfg.st_saving'));
 
   const presetsPayload = [];
   for (let i = 0; i < 4; i++) {
@@ -864,6 +926,7 @@ $('cfgForm').addEventListener('submit', async e => {
   }
 
   const payload = {
+    lang:                $('lang').value,
     wifi_ssid:           $('wifi_ssid').value.trim(),
     wifi_pass:           $('wifi_pass').value,
     current_admin_pass:  curPass,
@@ -893,7 +956,6 @@ $('cfgForm').addEventListener('submit', async e => {
     outage_queue:        $('outage_queue').value,
     outage_warn_min:     numInt('outage_warn_min', 15),
     away_presets:        presetsPayload
-    
   };
 
   try {
@@ -904,14 +966,17 @@ $('cfgForm').addEventListener('submit', async e => {
     });
     const d = await r.json();
     if (!r.ok || !d.ok) {
-      setStatus('Помилка: ' + (d.error || r.status), 'err');
+      setStatus(t('common.err_prefix', { msg: d.error || r.status }), 'err');
     } else if (d.reboot) {
-      setStatus('Збережено! Перезавантаження ESP32...', 'ok');
+      if (payload.lang) await I18N.load(payload.lang);
+      setStatus(t('cfg.st_reboot'), 'ok');
       setTimeout(() => { location.href = '/'; }, 4000);
     } else if (d.pass_changed) {
-      setStatus('Пароль змінено! Оновлюємо сторінку...', 'ok');
+      if (payload.lang) await I18N.load(payload.lang);
+      setStatus(t('cfg.st_pass_chg'), 'ok');
       setTimeout(() => { location.reload(); }, 1500);
     } else {
+      if (payload.lang) await I18N.load(payload.lang);
       $('wifi_pass').value = '';
       $('current_admin_pass').value = '';
       $('admin_pass').value = '';
@@ -922,54 +987,65 @@ $('cfgForm').addEventListener('submit', async e => {
         if (tgUsersRetryTimer) clearTimeout(tgUsersRetryTimer);
         tgUsersRetryTimer = setTimeout(loadTgUsers, 4000);
       }
-      setStatus('Налаштування збережено!', 'ok');
+      setStatus(t('cfg.st_saved'), 'ok');
       loadSettings();
     }
   } catch (_) {
-    setStatus('Помилка зʼєднання з ESP32', 'err');
+    setStatus(t('common.err_conn'), 'err');
   } finally {
     $('saveBtn').disabled = false;
   }
 });
 
 async function sendTgTest() {
-  setStatus('Надсилаємо тест у Telegram...');
+  setStatus(t('cfg.st_test_send'));
   try {
     const r = await fetch('/api/telegram/test', { method: 'POST' });
     const d = await r.json();
     if (r.ok && d.ok) {
-      setStatus('Тест поставлено в чергу — перевір Telegram!', 'ok');
+      setStatus(t('cfg.st_test_ok'), 'ok');
     } else {
-      setStatus('Помилка: ' + (d.error || r.status), 'err');
+      setStatus(t('common.err_prefix', { msg: d.error || r.status }), 'err');
     }
   } catch (_) {
-    setStatus('Помилка зʼєднання з ESP32', 'err');
+    setStatus(t('common.err_conn'), 'err');
   }
 }
 
-async function sysAction(url, confirmMsg) {
-  if (!confirm(confirmMsg)) return;
+async function sysAction(url, confirmKey) {
+  if (!confirm(t(confirmKey))) return;
   try {
     const r = await fetch(url, { method: 'POST' });
     if (r.ok) {
       if (url.includes('reset-password')) {
-        setStatus('Пароль скинуто на "admin". Оновлюємо...', 'ok');
+        setStatus(t('cfg.st_pass_reset'), 'ok');
         setTimeout(() => { location.reload(); }, 1500);
       } else if (url.includes('reboot') || url.includes('factory')) {
-        setStatus('Перезавантаження пристрою...', 'ok');
+        setStatus(t('cfg.st_dev_reboot'), 'ok');
         setTimeout(() => { location.href = '/'; }, 4000);
       } else {
-        setStatus('Команду виконано.', 'ok');
+        setStatus(t('cfg.st_cmd_ok'), 'ok');
       }
     } else {
-      setStatus('Помилка виконання (' + r.status + ')', 'err');
+      setStatus(t('cfg.st_cmd_err', { code: r.status }), 'err');
     }
   } catch (_) {
-    setStatus('Пристрій перезавантажується...', 'ok');
+    setStatus(t('cfg.st_dev_reboot'), 'ok');
   }
 }
 
-loadSettings();
+I18N.onChange(() => {
+  renderDynamicHints();
+  if (lastUsersData) renderTgUsers(lastUsersData);
+  if (lastInviteData) {
+    renderInviteBox(lastInviteData);
+    tickInviteCountdown();
+  }
+});
+
+I18N.ready.then(() => {
+  loadSettings();
+});
 </script>
 </body>
 </html>

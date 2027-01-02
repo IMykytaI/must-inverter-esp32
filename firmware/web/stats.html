@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Статистика MUST</title>
+<title data-i18n="st.title">Статистика MUST</title>
 <link rel="stylesheet" href="/common.css">
 <style>
   .toolbar { display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:14px; }
@@ -43,54 +43,54 @@
 </head>
 <body>
   <header>
-    <h1>📊 Статистика енергії</h1>
+    <h1 data-i18n="st.h1">📊 Статистика енергії</h1>
     <div class="nav">
-      <a href="/" class="pill">← Головна</a>
-      <a href="/settings" class="pill">⚙ Налаштування</a>
-      <a href="/dev" class="pill">Діагностика</a>
-      <a href="/update" class="pill">Оновлення</a>
+      <a href="/" class="pill" data-i18n="nav.home">← Головна</a>
+      <a href="/settings" class="pill" data-i18n="nav.settings">⚙ Налаштування</a>
+      <a href="/dev" class="pill" data-i18n="nav.dev">Діагностика</a>
+      <a href="/update" class="pill" data-i18n="nav.update">Оновлення</a>
     </div>
   </header>
 
   <div class="toolbar">
     <div class="seg" id="rangeSeg">
-      <button data-days="7">7 днів</button>
-      <button data-days="14" class="active">14 днів</button>
-      <button data-days="31">30 днів</button>
+      <button data-days="7" data-i18n="st.range_7">7 днів</button>
+      <button data-days="14" class="active" data-i18n="st.range_14">14 днів</button>
+      <button data-days="31" data-i18n="st.range_30">30 днів</button>
     </div>
-    <a class="btn-sm" href="/api/stats.csv" download>⬇ Завантажити CSV</a>
+    <a class="btn-sm" href="/api/stats.csv" download data-i18n="common.download_csv">⬇ Завантажити CSV</a>
   </div>
 
   <section class="kpi-grid">
     <div class="card">
-      <div class="label">🏠 Спожито домом</div>
-      <div class="big" id="kpiLoad">--<span class="unit">кВт·год</span></div>
-      <div class="sub" id="kpiLoadSub">Середнє: --</div>
+      <div class="label" data-i18n="st.kpi_home">🏠 Спожито домом</div>
+      <div class="big" id="kpiLoad">--<span class="unit" data-i18n="unit.kwh">кВт·год</span></div>
+      <div class="sub" id="kpiLoadSub">--</div>
     </div>
     <div class="card">
-      <div class="label">🔌 З мережі</div>
-      <div class="big" id="kpiGrid">--<span class="unit">кВт·год</span></div>
+      <div class="label" data-i18n="st.kpi_grid">🔌 З мережі</div>
+      <div class="big" id="kpiGrid">--<span class="unit" data-i18n="unit.kwh">кВт·год</span></div>
       <div class="sub" id="kpiGridSub">--</div>
     </div>
     <div class="card">
-      <div class="label">💰 Вартість</div>
+      <div class="label" data-i18n="st.kpi_cost">💰 Вартість</div>
       <div class="big" id="kpiCost">--</div>
       <div class="sub" id="kpiCostSub">--</div>
     </div>
     <div class="card">
-      <div class="label">🔋 Без світла</div>
+      <div class="label" data-i18n="st.kpi_outage">🔋 Без світла</div>
       <div class="big" id="kpiOutage">--</div>
-      <div class="sub" id="kpiBattSub">Від АКБ: --</div>
+      <div class="sub" id="kpiBattSub">--</div>
     </div>
   </section>
 
   <section class="panel">
     <div class="panel-head">
-      <h2 id="chartTitle">Споживання по днях</h2>
+      <h2 id="chartTitle" data-i18n="st.ch_energy">Енергія по днях (кВт·год)</h2>
       <div class="seg" id="modeSeg">
-        <button data-mode="energy" class="active">Енергія</button>
-        <button data-mode="outage">Без світла</button>
-        <button data-mode="cost">Вартість</button>
+        <button data-mode="energy" class="active" data-i18n="st.mode_energy">Енергія</button>
+        <button data-mode="outage" data-i18n="st.mode_outage">Без світла</button>
+        <button data-mode="cost" data-i18n="st.mode_cost">Вартість</button>
       </div>
     </div>
     <div class="legend" id="chartLegend"></div>
@@ -102,25 +102,25 @@
 
   <section class="panel">
     <div class="panel-head">
-      <h2>📅 Детальна таблиця</h2>
+      <h2 data-i18n="st.tbl_title">📅 Детальна таблиця</h2>
       <span id="daysCountLabel" style="font-size:.78rem;color:var(--muted);"></span>
     </div>
     <div style="overflow-x:auto;">
       <table>
         <thead>
           <tr>
-            <th>Дата</th>
-            <th class="num">Всього (дім)</th>
-            <th class="num">З мережі</th>
-            <th class="num">Ніч</th>
-            <th class="num">Заряд АКБ</th>
-            <th class="num">Від АКБ</th>
-            <th class="num">Без світла</th>
-            <th class="num" id="costTh" style="display:none;">Вартість</th>
+            <th data-i18n="idx.col_date">Дата</th>
+            <th class="num" data-i18n="idx.col_home">Всього (дім)</th>
+            <th class="num" data-i18n="idx.col_grid">З мережі</th>
+            <th class="num" data-i18n="st.col_night">Ніч</th>
+            <th class="num" data-i18n="st.col_chg">Заряд АКБ</th>
+            <th class="num" data-i18n="idx.col_batt">Від АКБ</th>
+            <th class="num" data-i18n="idx.col_outage">Без світла</th>
+            <th class="num" id="costTh" style="display:none;" data-i18n="idx.col_cost">Вартість</th>
           </tr>
         </thead>
         <tbody id="tblBody">
-          <tr><td colspan="8" style="color:var(--muted);">Завантаження...</td></tr>
+          <tr><td colspan="8" style="color:var(--muted);" data-i18n="common.loading">Завантаження...</td></tr>
         </tbody>
         <tfoot id="tblFoot"></tfoot>
       </table>
@@ -128,45 +128,40 @@
   </section>
 
   <section class="panel" id="monthsPanel" style="display:none;">
-  <div class="panel-head">
-    <h2>🗓️ Підсумки по місяцях</h2>
-    <span id="monthsCountLabel" style="font-size:.78rem;color:var(--muted);"></span>
-  </div>
-  <div style="overflow-x:auto;">
-    <table>
-      <thead>
-        <tr>
-          <th>Місяць</th>
-          <th class="num">Днів</th>
-          <th class="num">Всього (дім)</th>
-          <th class="num">З мережі</th>
-          <th class="num">Ніч</th>
-          <th class="num">Від АКБ</th>
-          <th class="num">Без світла</th>
-          <th class="num" id="mCostTh" style="display:none;">Вартість</th>
-        </tr>
-      </thead>
-      <tbody id="monthsBody"></tbody>
-    </table>
-  </div>
-</section>
+    <div class="panel-head">
+      <h2 data-i18n="st.months_title">🗓️ Підсумки по місяцях</h2>
+      <span id="monthsCountLabel" style="font-size:.78rem;color:var(--muted);"></span>
+    </div>
+    <div style="overflow-x:auto;">
+      <table>
+        <thead>
+          <tr>
+            <th data-i18n="st.col_month">Місяць</th>
+            <th class="num" data-i18n="st.col_days">Днів</th>
+            <th class="num" data-i18n="idx.col_home">Всього (дім)</th>
+            <th class="num" data-i18n="idx.col_grid">З мережі</th>
+            <th class="num" data-i18n="st.col_night">Ніч</th>
+            <th class="num" data-i18n="idx.col_batt">Від АКБ</th>
+            <th class="num" data-i18n="idx.col_outage">Без світла</th>
+            <th class="num" id="mCostTh" style="display:none;" data-i18n="idx.col_cost">Вартість</th>
+          </tr>
+        </thead>
+        <tbody id="monthsBody"></tbody>
+      </table>
+    </div>
+  </section>
 
+<script src="/i18n.js"></script>
 <script>
 const $ = id => document.getElementById(id);
+const t = (k, v) => I18N.t(k, v);
+const fmtDur = min => I18N.fmtDurMin(min);
 
-let rawData = { tariff_active: false, tariff_day: 0, tariff_night: 0, days: [] };
+let rawData = { tariff_active: false, tariff_day: 0, tariff_night: 0, days: [], months: [] };
 let selectedRange = 14;
 let chartMode = 'energy';
 let chartSlots = [];
 let hoverIdx = -1;
-
-function fmtDur(min) {
-  const m = Math.round(min || 0);
-  if (m <= 0) return '—';
-  const h = Math.floor(m / 60);
-  const rm = m % 60;
-  return h > 0 ? `${h} год ${rm} хв` : `${rm} хв`;
-}
 
 function shortDate(d) {
   return (d && d.length >= 10) ? `${d.slice(8, 10)}.${d.slice(5, 7)}` : (d || '—');
@@ -179,6 +174,7 @@ function getSlice() {
 function renderKPIs(rows) {
   const n = rows.length || 1;
   const sum = key => rows.reduce((a, r) => a + (Number(r[key]) || 0), 0);
+  const uKwh = t('unit.kwh');
 
   const loadSum  = sum('load_kwh');
   const gridSum  = sum('grid_kwh');
@@ -189,15 +185,15 @@ function renderKPIs(rows) {
   const costSum  = sum('cost');
   const daySum   = Math.max(0, gridSum - nightSum);
 
-  $('kpiLoad').innerHTML = `${loadSum.toFixed(2)}<span class="unit">кВт·год</span>`;
-  $('kpiLoadSub').innerHTML = `Середнє: <strong>${(loadSum / n).toFixed(2)}</strong> кВт·год/день`;
+  $('kpiLoad').innerHTML = `${loadSum.toFixed(2)}<span class="unit">${uKwh}</span>`;
+  $('kpiLoadSub').innerHTML = t('st.avg_day', { v: (loadSum / n).toFixed(2) });
 
-  $('kpiGrid').innerHTML = `${gridSum.toFixed(2)}<span class="unit">кВт·год</span>`;
+  $('kpiGrid').innerHTML = `${gridSum.toFixed(2)}<span class="unit">${uKwh}</span>`;
   if (nightSum > 0.005) {
     const nightPct = gridSum > 0 ? Math.round((nightSum / gridSum) * 100) : 0;
-    $('kpiGridSub').innerHTML = `День: <strong>${daySum.toFixed(2)}</strong> • Ніч: <strong>${nightSum.toFixed(2)}</strong> (${nightPct}%)`;
+    $('kpiGridSub').innerHTML = t('st.day_night', { d: daySum.toFixed(2), n: nightSum.toFixed(2), p: nightPct });
   } else {
-    $('kpiGridSub').innerHTML = `Середнє: <strong>${(gridSum / n).toFixed(2)}</strong> кВт·год/день`;
+    $('kpiGridSub').innerHTML = t('st.avg_day', { v: (gridSum / n).toFixed(2) });
   }
 
   if (rawData.tariff_active) {
@@ -205,32 +201,32 @@ function renderKPIs(rows) {
     const rateTxt = rawData.tariff_night > 0
       ? `${rawData.tariff_day.toFixed(2)} / ${rawData.tariff_night.toFixed(2)}`
       : `${rawData.tariff_day.toFixed(2)}`;
-    $('kpiCostSub').innerHTML = `Середнє: <strong>${(costSum / n).toFixed(2)}</strong>/день • Тариф ${rateTxt}`;
+    $('kpiCostSub').innerHTML = t('st.cost_sub', { a: (costSum / n).toFixed(2), r: rateTxt });
   } else {
     $('kpiCost').textContent = '—';
-    $('kpiCostSub').innerHTML = `Тариф не задано (<a href="/settings">налаштувати</a>)`;
+    $('kpiCostSub').innerHTML = t('st.no_tariff');
   }
 
-  $('kpiOutage').textContent = battMin > 0 ? fmtDur(battMin) : '0 хв';
-  $('kpiBattSub').innerHTML = `Від АКБ: <strong>${disSum.toFixed(2)}</strong> • Заряд: <strong>${chgSum.toFixed(2)}</strong> кВт·год`;
+  $('kpiOutage').textContent = battMin > 0 ? fmtDur(battMin) : t('dur.m', { m: 0 });
+  $('kpiBattSub').innerHTML = t('st.batt_sub', { d: disSum.toFixed(2), c: chgSum.toFixed(2) });
 }
 
 function updateLegend() {
   const el = $('chartLegend');
   if (chartMode === 'energy') {
-    $('chartTitle').textContent = 'Енергія по днях (кВт·год)';
+    $('chartTitle').textContent = t('st.ch_energy');
     el.innerHTML = `
-      <span><i class="lg-dot" style="background:var(--acc)"></i>Дім</span>
-      <span><i class="lg-dot" style="background:var(--ok)"></i>Мережа (день)</span>
-      <span><i class="lg-dot" style="background:var(--night)"></i>Мережа (ніч)</span>
-      <span><i class="lg-dot" style="background:var(--warn)"></i>Від АКБ</span>
+      <span><i class="lg-dot" style="background:var(--acc)"></i>${t('st.lg_home')}</span>
+      <span><i class="lg-dot" style="background:var(--ok)"></i>${t('st.lg_grid_day')}</span>
+      <span><i class="lg-dot" style="background:var(--night)"></i>${t('st.lg_grid_night')}</span>
+      <span><i class="lg-dot" style="background:var(--warn)"></i>${t('st.lg_batt')}</span>
     `;
   } else if (chartMode === 'outage') {
-    $('chartTitle').textContent = 'Час без світла по днях (год)';
-    el.innerHTML = `<span><i class="lg-dot" style="background:var(--warn)"></i>Робота від батареї (години)</span>`;
+    $('chartTitle').textContent = t('st.ch_outage');
+    el.innerHTML = `<span><i class="lg-dot" style="background:var(--warn)"></i>${t('st.lg_outage_h')}</span>`;
   } else {
-    $('chartTitle').textContent = 'Орієнтовна вартість по днях';
-    el.innerHTML = `<span><i class="lg-dot" style="background:var(--ok)"></i>Вартість енергії з мережі</span>`;
+    $('chartTitle').textContent = t('st.ch_cost');
+    el.innerHTML = `<span><i class="lg-dot" style="background:var(--ok)"></i>${t('st.lg_cost')}</span>`;
   }
 }
 
@@ -269,7 +265,7 @@ function drawChart() {
     ctx.fillStyle = '#94a3b8';
     ctx.font = '13px system-ui,sans-serif';
     ctx.textAlign = 'center';
-    ctx.fillText('Немає даних для відображення', w / 2, h / 2);
+    ctx.fillText(t('st.ch_no_data'), w / 2, h / 2);
     return;
   }
 
@@ -277,7 +273,7 @@ function drawChart() {
     ctx.fillStyle = '#94a3b8';
     ctx.font = '13px system-ui,sans-serif';
     ctx.textAlign = 'center';
-    ctx.fillText('Вкажіть тариф у «Налаштуваннях», щоб бачити графік вартості', w / 2, h / 2);
+    ctx.fillText(t('st.ch_no_tariff'), w / 2, h / 2);
     return;
   }
 
@@ -306,6 +302,7 @@ function drawChart() {
   const yDec = Math.abs(yStep - Math.round(yStep)) < 1e-6
     ? 0
     : (Math.abs(yStep * 10 - Math.round(yStep * 10)) < 1e-6 ? 1 : 2);
+  const hUnit = t('unit.h_short');
 
   for (let i = 0; i <= 4; i++) {
     const y = pad.t + (ph * i) / 4;
@@ -316,7 +313,7 @@ function drawChart() {
 
     const val = maxVal * (1 - i / 4);
     const txt = val.toFixed(yDec);
-    const lbl = chartMode === 'outage' ? (txt + 'г') : txt;
+    const lbl = chartMode === 'outage' ? (txt + hUnit) : txt;
     ctx.textAlign = 'right';
     ctx.fillText(lbl, pad.l - 7, y + 4);
   }
@@ -394,17 +391,18 @@ function showTooltip(idx) {
   const r = slot.row;
   const night = Math.min(r.grid_kwh, r.grid_night_kwh || 0);
   const day = Math.max(0, r.grid_kwh - night);
+  const uKwh = t('unit.kwh');
 
-  let html = `<div class="tip-title">${r.date}${r.today ? ' (сьогодні)' : ''}</div>`;
-  html += `<div class="tip-row"><span>Дім:</span><strong>${r.load_kwh.toFixed(2)} кВт·год</strong></div>`;
-  html += `<div class="tip-row"><span>З мережі:</span><strong>${r.grid_kwh.toFixed(2)} кВт·год</strong></div>`;
+  let html = `<div class="tip-title">${r.date}${r.today ? ' ' + t('common.today_tag') : ''}</div>`;
+  html += `<div class="tip-row"><span>${t('st.tip_home')}</span><strong>${r.load_kwh.toFixed(2)} ${uKwh}</strong></div>`;
+  html += `<div class="tip-row"><span>${t('st.tip_grid')}</span><strong>${r.grid_kwh.toFixed(2)} ${uKwh}</strong></div>`;
   if (night > 0.005) {
-    html += `<div class="tip-row"><span>День / Ніч:</span><strong>${day.toFixed(2)} / ${night.toFixed(2)}</strong></div>`;
+    html += `<div class="tip-row"><span>${t('st.tip_dn')}</span><strong>${day.toFixed(2)} / ${night.toFixed(2)}</strong></div>`;
   }
-  html += `<div class="tip-row"><span>Від АКБ:</span><strong>${r.dis_kwh.toFixed(2)} кВт·год</strong></div>`;
-  html += `<div class="tip-row"><span>Без світла:</span><strong>${fmtDur(r.batt_min)}</strong></div>`;
+  html += `<div class="tip-row"><span>${t('st.tip_batt')}</span><strong>${r.dis_kwh.toFixed(2)} ${uKwh}</strong></div>`;
+  html += `<div class="tip-row"><span>${t('st.tip_outage')}</span><strong>${fmtDur(r.batt_min)}</strong></div>`;
   if (rawData.tariff_active) {
-    html += `<div class="tip-row"><span>Вартість:</span><strong>${r.cost.toFixed(2)}</strong></div>`;
+    html += `<div class="tip-row"><span>${t('st.tip_cost')}</span><strong>${r.cost.toFixed(2)}</strong></div>`;
   }
   tip.innerHTML = html;
   tip.style.display = 'block';
@@ -435,20 +433,22 @@ function handlePointer(clientX) {
 
 function renderTable(rows) {
   const showCost = !!rawData.tariff_active;
+  const uKwh = t('unit.kwh');
+  const todayTag = t('common.today_tag');
   $('costTh').style.display = showCost ? '' : 'none';
-  $('daysCountLabel').textContent = `Записів: ${rows.length}`;
+  $('daysCountLabel').textContent = t('st.records', { n: rows.length });
 
   if (!rows.length) {
-    $('tblBody').innerHTML = `<tr><td colspan="${showCost ? 8 : 7}" style="color:var(--muted);">Даних ще немає</td></tr>`;
+    $('tblBody').innerHTML = `<tr><td colspan="${showCost ? 8 : 7}" style="color:var(--muted);">${t('common.no_data')}</td></tr>`;
     $('tblFoot').innerHTML = '';
     return;
   }
 
   $('tblBody').innerHTML = rows.map(r => `
     <tr class="${r.today ? 'today' : ''}">
-      <td>${r.today ? (r.date + ' (сьогодні)') : r.date}</td>
-      <td class="num">${r.load_kwh.toFixed(2)} кВт·год</td>
-      <td class="num">${r.grid_kwh.toFixed(2)} кВт·год</td>
+      <td>${r.today ? `${r.date} ${todayTag}` : r.date}</td>
+      <td class="num">${r.load_kwh.toFixed(2)} ${uKwh}</td>
+      <td class="num">${r.grid_kwh.toFixed(2)} ${uKwh}</td>
       <td class="num">${(r.grid_night_kwh || 0).toFixed(2)}</td>
       <td class="num">${(r.chg_kwh || 0).toFixed(2)}</td>
       <td class="num">${r.dis_kwh.toFixed(2)}</td>
@@ -464,9 +464,9 @@ function renderTable(rows) {
 
   $('tblFoot').innerHTML = `
     <tr>
-      <td>Разом (${n} дн.)</td>
-      <td class="num">${sLoad.toFixed(2)} кВт·год</td>
-      <td class="num">${sGrid.toFixed(2)} кВт·год</td>
+      <td>${t('st.total_days', { n })}</td>
+      <td class="num">${sLoad.toFixed(2)} ${uKwh}</td>
+      <td class="num">${sGrid.toFixed(2)} ${uKwh}</td>
       <td class="num">${sNight.toFixed(2)}</td>
       <td class="num">${sChg.toFixed(2)}</td>
       <td class="num">${sDis.toFixed(2)}</td>
@@ -474,9 +474,9 @@ function renderTable(rows) {
       ${showCost ? `<td class="num">${sCost.toFixed(2)}</td>` : ''}
     </tr>
     <tr class="avg">
-      <td>Середнє / день</td>
-      <td class="num">${(sLoad / n).toFixed(2)} кВт·год</td>
-      <td class="num">${(sGrid / n).toFixed(2)} кВт·год</td>
+      <td>${t('st.avg_row')}</td>
+      <td class="num">${(sLoad / n).toFixed(2)} ${uKwh}</td>
+      <td class="num">${(sGrid / n).toFixed(2)} ${uKwh}</td>
       <td class="num">${(sNight / n).toFixed(2)}</td>
       <td class="num">${(sChg / n).toFixed(2)}</td>
       <td class="num">${(sDis / n).toFixed(2)}</td>
@@ -486,13 +486,12 @@ function renderTable(rows) {
   `;
 }
 
-const MONTH_NAMES = ['Січень','Лютий','Березень','Квітень','Травень','Червень','Липень','Серпень','Вересень','Жовтень','Листопад','Грудень'];
-
 function fmtMonth(ym) {
   if (!ym || ym.length < 7) return ym || '—';
+  const names = t('st.months').split(',');
   const m = parseInt(ym.slice(5, 7), 10);
   const y = ym.slice(0, 4);
-  return (m >= 1 && m <= 12) ? `${MONTH_NAMES[m - 1]} ${y}` : ym;
+  return (m >= 1 && m <= 12 && names[m - 1]) ? `${names[m - 1]} ${y}` : ym;
 }
 
 function renderMonths() {
@@ -504,14 +503,16 @@ function renderMonths() {
   }
   panel.style.display = 'block';
   const showCost = !!rawData.tariff_active;
+  const uKwh = t('unit.kwh');
+  const curTag = t('common.current_tag');
   $('mCostTh').style.display = showCost ? '' : 'none';
-  $('monthsCountLabel').textContent = `Місяців: ${months.length}`;
+  $('monthsCountLabel').textContent = t('st.months_cnt', { n: months.length });
   $('monthsBody').innerHTML = months.map(m => `
     <tr class="${m.current ? 'today' : ''}">
-      <td>${fmtMonth(m.month)}${m.current ? ' (поточний)' : ''}</td>
+      <td>${fmtMonth(m.month)}${m.current ? ' ' + curTag : ''}</td>
       <td class="num">${m.days || 0}</td>
-      <td class="num">${m.load_kwh.toFixed(2)} кВт·год</td>
-      <td class="num">${m.grid_kwh.toFixed(2)} кВт·год</td>
+      <td class="num">${m.load_kwh.toFixed(2)} ${uKwh}</td>
+      <td class="num">${m.grid_kwh.toFixed(2)} ${uKwh}</td>
       <td class="num">${(m.grid_night_kwh || 0).toFixed(2)}</td>
       <td class="num">${m.dis_kwh.toFixed(2)}</td>
       <td class="num">${fmtDur(m.batt_min)}</td>
@@ -520,19 +521,19 @@ function renderMonths() {
   `).join('');
 }
 
-
 function renderAll() {
   const rows = getSlice();
   renderKPIs(rows);
   drawChart();
   renderTable(rows);
-  renderMonths()
+  renderMonths();
 }
 
 async function loadStats() {
   try {
     const r = await fetch('/api/stats', { cache: 'no-store' });
     rawData = await r.json();
+    if (rawData.lang) I18N.sync(rawData.lang);
     renderAll();
   } catch (_) {}
 }
@@ -564,8 +565,15 @@ cv.addEventListener('touchstart', e => { if (e.touches[0]) handlePointer(e.touch
 cv.addEventListener('touchmove', e => { if (e.touches[0]) handlePointer(e.touches[0].clientX); }, { passive: true });
 window.addEventListener('resize', drawChart);
 
-loadStats();
-setInterval(loadStats, 30000);
+I18N.onChange(() => {
+  document.title = t('st.title');
+  renderAll();
+});
+
+I18N.ready.then(() => {
+  loadStats();
+  setInterval(loadStats, 30000);
+});
 </script>
 </body>
 </html>

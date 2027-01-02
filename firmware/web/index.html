@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Інвертор MUST</title>
+<title data-i18n="idx.title">Інвертор MUST</title>
 <link rel="stylesheet" href="/common.css">
 <style>
   body { max-width:900px; }
@@ -30,7 +30,10 @@
   canvas { width:100%; height:190px; display:block; }
   footer { margin-top:6px; display:flex; justify-content:space-between; flex-wrap:wrap; gap:8px; font-size:.8rem; color:var(--muted); padding:0 4px; }
 
-  #schedBox { cursor:pointer; user-select:none; }
+  #schedBox { cursor:pointer; user-select:none; position:relative; padding-right:36px; transition:filter .15s; }
+  #schedBox:hover { filter:brightness(1.12); }
+  #schedBox::after { content:"▾"; position:absolute; right:14px; top:50%; transform:translateY(-50%); font-size:1rem; opacity:.8; transition:transform .15s; }
+  #schedBox[data-open="1"]::after { transform:translateY(-50%) rotate(180deg); }
   .sched-det { display:none; margin:-6px 0 14px; padding:12px 14px; border-radius:12px; background:var(--card); border:1px solid var(--border); font-size:.82rem; }
   .sched-bar { display:grid; grid-template-columns:repeat(48, 1fr); gap:1px; height:14px; margin:8px 0 4px; border-radius:4px; overflow:hidden; background:#0f172a; }
   .sched-bar span { display:block; height:100%; }
@@ -46,69 +49,69 @@
   <header>
     <div class="title">
       <span id="dot" class="dot"></span>
-      <h1>⚡ Інвертор MUST</h1>
+      <h1 data-i18n="idx.h1">⚡ Інвертор MUST</h1>
     </div>
     <div class="nav">
-      <span id="modePill" class="pill">Завантаження...</span>
-      <button id="awayPill" type="button" class="pill link" title="Клік — перемкнути режим «Поза домом»" onclick="toggleAway()">🏠 Вдома</button>
-      <a href="/stats" class="pill">📊 Статистика</a>
-      <a href="/settings" class="pill">⚙ Налаштування</a>
-      <a href="/dev" class="pill">Діагностика</a>
-      <a href="/update" class="pill">Оновлення</a>
+      <span id="modePill" class="pill" data-i18n="common.loading">Завантаження...</span>
+      <button id="awayPill" type="button" class="pill link" data-i18n="idx.away_home" data-i18n-title="idx.away_title" onclick="toggleAway()">🏠 Вдома</button>
+      <a href="/stats" class="pill" data-i18n="nav.stats">📊 Статистика</a>
+      <a href="/settings" class="pill" data-i18n="nav.settings">⚙ Налаштування</a>
+      <a href="/dev" class="pill" data-i18n="nav.dev">Діагностика</a>
+      <a href="/update" class="pill" data-i18n="nav.update">Оновлення</a>
     </div>
   </header>
 
   <div id="alertBox" class="alert"></div>
-  <div id="schedBox" class="alert" onclick="toggleScheduleDetails()" title="Клік — показати графік на день"></div>
+  <div id="schedBox" class="alert" onclick="toggleScheduleDetails()" data-i18n-title="idx.sched_title"></div>
   <div id="schedDet" class="sched-det"></div>
 
   <main class="grid">
     <section class="card">
-      <div class="label"><span>🔋 Батарея</span><span id="battEst"></span></div>
-      <div class="big" id="battMain">--<span class="unit">В</span></div>
+      <div class="label"><span data-i18n="idx.card_batt">🔋 Батарея</span><span id="battEst"></span></div>
+      <div class="big" id="battMain">--<span class="unit" data-i18n="unit.v">В</span></div>
       <div class="bar-bg" id="socBarWrap" style="display:none;"><div id="socBar" class="bar-fill"></div></div>
       <div class="meta">
-        <span id="battSub1">Напруга: <strong>--</strong></span>
+        <span id="battSub1"><span data-i18n="idx.voltage">Напруга:</span> <strong>--</strong></span>
         <span id="battSub2"></span>
       </div>
     </section>
 
     <section class="card">
-      <div class="label"><span>🏠 Навантаження</span><span id="loadToday">Сьогодні: --</span></div>
-      <div class="big" id="loadMain">--<span class="unit">Вт</span></div>
+      <div class="label"><span data-i18n="idx.card_load">🏠 Навантаження</span><span id="loadToday">--</span></div>
+      <div class="big" id="loadMain">--<span class="unit" data-i18n="unit.w">Вт</span></div>
       <div class="bar-bg"><div id="loadBar" class="bar-fill"></div></div>
       <div class="meta">
-        <span>Повна: <strong id="loadVa">-- ВА</strong></span>
-        <span>Завантаження: <strong id="loadPct">--%</strong></span>
+        <span><span data-i18n="idx.apparent">Повна:</span> <strong id="loadVa">--</strong></span>
+        <span><span data-i18n="idx.load_pct">Завантаження:</span> <strong id="loadPct">--%</strong></span>
       </div>
     </section>
 
     <section class="card">
-      <div class="label"><span>🔌 Мережа</span><span id="gridToday">Сьогодні: --</span></div>
-      <div class="big" id="gridMain">--<span class="unit">В</span></div>
+      <div class="label"><span data-i18n="idx.card_grid">🔌 Мережа</span><span id="gridToday">--</span></div>
+      <div class="big" id="gridMain">--<span class="unit" data-i18n="unit.v">В</span></div>
       <div class="meta">
-        <span id="gridDir">З мережі: <strong>--</strong></span>
-        <span>Струм: <strong id="gridI">-- А</strong></span>
+        <span id="gridDir"><span data-i18n="idx.from_grid">З мережі:</span> <strong>--</strong></span>
+        <span><span data-i18n="idx.current">Струм:</span> <strong id="gridI">--</strong></span>
       </div>
     </section>
 
     <section class="card">
-      <div class="label"><span>🌡️ Температура</span><span id="outVTop"></span></div>
+      <div class="label"><span data-i18n="idx.card_temp">🌡️ Температура</span><span id="outVTop"></span></div>
       <div class="big" id="tempMain">--<span class="unit">°C</span></div>
       <div class="meta">
-        <span>Трансформатор: <strong id="tempTr">-- °C</strong></span>
-        <span id="tempExtra">Зарядник: <strong>-- °C</strong></span>
+        <span><span data-i18n="idx.transformer">Трансформатор:</span> <strong id="tempTr">-- °C</strong></span>
+        <span id="tempExtra"><span data-i18n="idx.charger">Зарядник:</span> <strong>-- °C</strong></span>
       </div>
     </section>
   </main>
 
   <section class="panel">
     <div class="panel-head">
-      <h2>📈 Історія за 24 години</h2>
+      <h2 data-i18n="idx.hist_title">📈 Історія за 24 години</h2>
       <div class="legend">
-        <span><i class="lg-dot" style="background:var(--ok)"></i>Заряд (%)</span>
-        <span><i class="lg-dot" style="background:var(--acc)"></i>Навантаження (Вт)</span>
-        <span><i class="lg-dot" style="background:rgba(245,158,11,.35)"></i>Від АКБ</span>
+        <span><i class="lg-dot" style="background:var(--ok)"></i><span data-i18n="idx.lg_soc">Заряд (%)</span></span>
+        <span><i class="lg-dot" style="background:var(--acc)"></i><span data-i18n="idx.lg_load">Навантаження (Вт)</span></span>
+        <span><i class="lg-dot" style="background:rgba(245,158,11,.35)"></i><span data-i18n="idx.lg_batt">Від АКБ</span></span>
       </div>
     </div>
     <canvas id="histChart"></canvas>
@@ -116,71 +119,67 @@
 
   <section class="panel">
     <div class="panel-head">
-      <h2>📊 Споживання по днях</h2>
-      <a class="btn-sm" href="/api/stats.csv" download>⬇ Завантажити CSV</a>
+      <h2 data-i18n="idx.daily_title">📊 Споживання по днях</h2>
+      <a class="btn-sm" href="/api/stats.csv" download data-i18n="common.download_csv">⬇ Завантажити CSV</a>
     </div>
     <div style="overflow-x:auto;">
       <table>
         <thead>
           <tr>
-            <th>Дата</th>
-            <th class="num">Всього (дім)</th>
-            <th class="num">З мережі</th>
-            <th class="num">Від АКБ</th>
-            <th class="num">Без світла</th>
-            <th class="num" id="costColHead" style="display:none;">Вартість</th>
+            <th data-i18n="idx.col_date">Дата</th>
+            <th class="num" data-i18n="idx.col_home">Всього (дім)</th>
+            <th class="num" data-i18n="idx.col_grid">З мережі</th>
+            <th class="num" data-i18n="idx.col_batt">Від АКБ</th>
+            <th class="num" data-i18n="idx.col_outage">Без світла</th>
+            <th class="num" id="costColHead" style="display:none;" data-i18n="idx.col_cost">Вартість</th>
           </tr>
         </thead>
         <tbody id="statsBody">
-          <tr><td colspan="6" style="color:var(--muted);">Завантаження...</td></tr>
+          <tr><td colspan="6" style="color:var(--muted);" data-i18n="common.loading">Завантаження...</td></tr>
         </tbody>
       </table>
     </div>
   </section>
 
   <footer>
-    <span id="footStatus">Очікування даних...</span>
+    <span id="footStatus" data-i18n="idx.foot_wait">Очікування даних...</span>
     <span id="footUpdated"></span>
   </footer>
 
+<script src="/i18n.js"></script>
 <script>
 const $ = id => document.getElementById(id);
+const t = (k, v) => I18N.t(k, v);
+const fmtDur = sec => I18N.fmtDur(sec);
 
-function fmtDur(sec) {
-  const m = Math.floor(sec / 60);
-  if (m < 1) return '<1 хв';
-  const h = Math.floor(m / 60);
-  const rm = m % 60;
-  return h > 0 ? `${h} год ${rm} хв` : `${rm} хв`;
-}
+let lastTelemetry = null;
+let lastStatsData = null;
+let lastPoints = [];
+let lastSchedData = null;
+let schedOpen = false;
 
 function formatMode(code) {
-  const map = {
-    0: ['Увімкнення', ''],
-    1: ['Самотест', ''],
-    2: ['Від батареї', 'batt'],
-    3: ['Від мережі', 'line'],
-    4: ['Байпас', 'line'],
-    5: ['Вимкнений', 'err'],
-    6: ['Зарядка', 'line']
-  };
-  return map[code] || ['Режим ' + code, ''];
+  const clsMap = { 0: '', 1: '', 2: 'batt', 3: 'line', 4: 'line', 5: 'err', 6: 'line' };
+  const key = 'idx.mode.' + code;
+  const label = (code >= 0 && code <= 6) ? t(key) : t('idx.mode.other', { code });
+  return [label, clsMap[code] ?? ''];
 }
 
 function battPowerLabel(w) {
-  if (w > 15) return `Заряд: <strong>${w} Вт</strong>`;
-  if (w < -15) return `Розряд: <strong>${Math.abs(w)} Вт</strong>`;
-  return `Очікування: <strong>${w} Вт</strong>`;
+  const u = t('unit.w');
+  if (w > 15) return `${t('idx.chg')} <strong>${w} ${u}</strong>`;
+  if (w < -15) return `${t('idx.dis')} <strong>${Math.abs(w)} ${u}</strong>`;
+  return `${t('idx.idle')} <strong>${w} ${u}</strong>`;
 }
 
 function renderAwayPill(d) {
   const el = $('awayPill');
-  const tag = d.away_auto ? (d.away_override ? ' [ручн.]' : ' [авто]') : '';
+  const tag = d.away_auto ? (d.away_override ? t('idx.tag_manual') : t('idx.tag_auto')) : '';
   if (d.away_enabled) {
-    el.textContent = '🚪 Поза домом' + tag;
+    el.textContent = t('idx.away_on') + tag;
     el.className = 'pill link warn';
   } else {
-    el.textContent = '🏠 Вдома' + (d.away_auto && d.away_override === 2 ? ' [ручн.]' : '');
+    el.textContent = t('idx.away_home') + (d.away_auto && d.away_override === 2 ? t('idx.tag_manual') : '');
     el.className = 'pill link';
   }
 }
@@ -192,7 +191,9 @@ async function toggleAway() {
     const r = await fetch('/api/away?toggle=1', { method: 'POST' });
     if (r.ok) {
       const d = await r.json();
-      renderAwayPill({ away_enabled: d.away_enabled, away_auto: d.away_auto, away_override: d.override });
+      const st = { away_enabled: d.away_enabled, away_auto: d.away_auto, away_override: d.override };
+      if (lastTelemetry) Object.assign(lastTelemetry, st);
+      renderAwayPill(st);
     }
   } catch (_) {} finally {
     el.disabled = false;
@@ -203,45 +204,58 @@ function fmtHm(ep) {
   return ep ? new Date(ep * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '';
 }
 
-let schedOpen = false;
+function renderScheduleDetails(s) {
+  const det = $('schedDet');
+  if (!schedOpen) return;
+  if (!s || !s.valid || !s.today) {
+    det.innerHTML = `<span style="color:var(--muted);">${t('idx.sched_empty')}</span>`;
+    return;
+  }
+  const nowSlot = Math.floor((Date.now() / 1000 - s.base_epoch) / 1800);
+  let bar = '';
+  for (let i = 0; i < 48; i++) {
+    const cls = (s.today[i] === '1' ? 'off' : 'on') + (i === nowSlot ? ' now' : '');
+    bar += `<span class="${cls}" title="${String(Math.floor(i / 2)).padStart(2, '0')}:${i % 2 ? '30' : '00'}"></span>`;
+  }
+  det.innerHTML = `
+    <div class="sched-row"><strong>${t('idx.sched_today', { q: s.queue })}</strong> ${s.today_text}</div>
+    <div class="sched-bar">${bar}</div>
+    <div class="sched-hours"><span>00:00</span><span>06:00</span><span>12:00</span><span>18:00</span><span>24:00</span></div>
+    <div class="sched-row"><strong>${t('idx.sched_tomorrow')}</strong> ${s.tomorrow_text || t('idx.sched_unpub')}</div>
+  `;
+}
 
 async function toggleScheduleDetails() {
   const det = $('schedDet');
   schedOpen = !schedOpen;
+  $('schedBox').dataset.open = schedOpen ? '1' : '0';
   if (!schedOpen) {
     det.style.display = 'none';
     return;
   }
   det.style.display = 'block';
-  det.innerHTML = '<span style="color:var(--muted);">Завантаження графіка...</span>';
+  det.innerHTML = `<span style="color:var(--muted);">${t('idx.sched_loading')}</span>`;
   try {
     const r = await fetch('/api/schedule', { cache: 'no-store' });
-    const s = await r.json();
-    if (!s.valid || !s.today) {
-      det.innerHTML = '<span style="color:var(--muted);">Дані графіка ще не завантажені.</span>';
-      return;
-    }
-    const nowSlot = Math.floor((Date.now() / 1000 - s.base_epoch) / 1800);
-    let bar = '';
-    for (let i = 0; i < 48; i++) {
-      const cls = (s.today[i] === '1' ? 'off' : 'on') + (i === nowSlot ? ' now' : '');
-      bar += `<span class="${cls}" title="${String(Math.floor(i/2)).padStart(2,'0')}:${i%2?'30':'00'}"></span>`;
-    }
-    det.innerHTML = `
-      <div class="sched-row"><strong>Сьогодні (черга ${s.queue}):</strong> ${s.today_text}</div>
-      <div class="sched-bar">${bar}</div>
-      <div class="sched-hours"><span>00:00</span><span>06:00</span><span>12:00</span><span>18:00</span><span>24:00</span></div>
-      <div class="sched-row"><strong>Завтра:</strong> ${s.tomorrow_text || 'ще не опубліковано'}</div>
-    `;
+    lastSchedData = await r.json();
+    renderScheduleDetails(lastSchedData);
   } catch (_) {
-    det.innerHTML = '<span style="color:var(--err);">Помилка завантаження графіка.</span>';
+    det.innerHTML = `<span style="color:var(--err);">${t('idx.sched_err')}</span>`;
   }
 }
 
 function updateSchedule(d) {
   const box = $('schedBox');
-  if (!d.outage_enabled || !d.outage_valid || !d.outage_next_ep) {
+  const hide = () => {
     box.style.display = 'none';
+    if (schedOpen) {
+      schedOpen = false;
+      box.dataset.open = '0';
+      $('schedDet').style.display = 'none';
+    }
+  };
+  if (!d.outage_enabled || !d.outage_valid || !d.outage_next_ep) {
+    hide();
     return;
   }
   const onBatt = (d.work_state === 2);
@@ -250,10 +264,10 @@ function updateSchedule(d) {
     if (d.est_dir < 0 && d.est_eta && (d.est_eta + 900) < d.outage_next_ep) {
       const diff = fmtDur(d.outage_next_ep - d.est_eta);
       box.className = 'alert err';
-      box.textContent = `⚠️ За графіком (черга ${d.outage_queue}) світло о ${onStr} — АКБ може сісти на ~${diff} раніше`;
+      box.textContent = t('idx.sched_on_warn', { q: d.outage_queue, time: onStr, diff });
     } else {
       box.className = 'alert warn';
-      box.textContent = `📅 За графіком (черга ${d.outage_queue}) світло очікується о ${onStr}`;
+      box.textContent = t('idx.sched_on_ok', { q: d.outage_queue, time: onStr });
     }
     box.style.display = 'block';
   } else if (!onBatt && !d.outage_off_now) {
@@ -261,10 +275,10 @@ function updateSchedule(d) {
       ? `${fmtHm(d.outage_next_ep)}–${fmtHm(d.outage_end_ep)}`
       : fmtHm(d.outage_next_ep);
     box.className = 'alert info';
-    box.textContent = `📅 Наступне відключення (черга ${d.outage_queue}): ${range}`;
+    box.textContent = t('idx.sched_next_off', { q: d.outage_queue, range });
     box.style.display = 'block';
   } else {
-    box.style.display = 'none';
+    hide();
   }
 }
 
@@ -283,99 +297,94 @@ function updateAlert(d) {
   if (d.warn1) parts.push('Warn1: 0x' + d.warn1.toString(16).toUpperCase());
   if (d.warn2) parts.push('Warn2: 0x' + d.warn2.toString(16).toUpperCase());
   box.className = 'alert ' + (hasErr ? 'err' : 'warn');
-  box.textContent = (hasErr ? '⚠️ Аварія інвертора: ' : '⚡ Попередження: ') + parts.join(' • ') + ' (деталі в «Діагностиці»)';
+  box.textContent = (hasErr ? t('idx.alert_fault') : t('idx.alert_warn')) + parts.join(' • ') + t('idx.alert_details');
   box.style.display = 'block';
+}
+
+function renderTelemetry(d) {
+  if (!d) return;
+  const uV = t('unit.v'), uA = t('unit.a'), uW = t('unit.w'), uVA = t('unit.va'), uKwh = t('unit.kwh');
+
+  document.title = d.hostname ? t('idx.title_host', { host: d.hostname }) : t('idx.title');
+
+  $('dot').className = 'dot ' + (d.valid ? 'ok' : 'err');
+  if (d.valid) {
+    const [label, cls] = formatMode(d.work_state);
+    const dur = d.mode_dur_s >= 60 ? (' • ' + fmtDur(d.mode_dur_s)) : '';
+    $('modePill').textContent = label + dur;
+    $('modePill').className = 'pill ' + cls;
+  } else {
+    $('modePill').textContent = t('idx.no_conn');$('modePill').className = 'pill err';
+  }
+
+  renderAwayPill(d);
+  updateAlert(d);
+  updateSchedule(d);
+
+  if (d.bms_valid && d.bms_soc >= 0) {
+    $('battMain').innerHTML = d.bms_soc + '<span class="unit">%</span>';
+    $('socBarWrap').style.display = 'block';$('socBar').style.width = Math.min(100, Math.max(0, d.bms_soc)) + '%';
+    $('socBar').style.background = d.bms_soc <= 20 ? 'var(--err)' : (d.bms_soc <= 40 ? 'var(--warn)' : 'var(--ok)');$('battSub1').innerHTML = `${t('idx.voltage')} <strong>${d.battery_v.toFixed(1)} ${uV}</strong>`;
+    $('battSub2').innerHTML = battPowerLabel(d.battery_w);
+  } else {
+    $('battMain').innerHTML = d.battery_v.toFixed(1) + `<span class="unit">${uV}</span>`;
+    $('socBarWrap').style.display = 'none';
+    $('battSub1').innerHTML = battPowerLabel(d.battery_w);$('battSub2').innerHTML = '';
+  }
+
+  const etaStr = d.est_eta ? t('idx.until', { time: fmtHm(d.est_eta) }) : '';
+  if (d.est_dir < 0 && d.est_min >= 0) {
+    $('battEst').textContent = '~' + fmtDur(d.est_min * 60) + etaStr;
+  } else if (d.est_dir > 0 && d.est_min >= 0) {
+    $('battEst').textContent = t('idx.to_100', { dur: fmtDur(d.est_min * 60), eta: etaStr });
+  } else if (d.bms_soh > 0) {
+    $('battEst').textContent = 'SOH: ' + d.bms_soh + '%';
+  } else {
+    $('battEst').textContent = '';
+  }
+
+  $('loadMain').innerHTML = d.load_w + `<span class="unit">${uW}</span>`;
+  $('loadVa').textContent = `${d.load_va} ${uVA}`;
+  $('loadPct').textContent = d.load_pct + '%';$('loadBar').style.width = Math.min(100, Math.max(0, d.load_pct)) + '%';
+  $('loadBar').style.background = d.load_pct >= 80 ? 'var(--err)' : (d.load_pct >= 60 ? 'var(--warn)' : 'var(--acc)');$('loadToday').textContent = t('idx.today', { val: `${d.today_load_kwh.toFixed(2)} ${uKwh}` });
+
+  $('gridMain').innerHTML = d.grid_v.toFixed(1) + `<span class="unit">${uV}</span>`;
+  if (d.grid_w < 0) {
+    $('gridDir').innerHTML = `${t('idx.from_grid')} <strong>${Math.abs(d.grid_w)} ${uW}</strong>`;
+  } else if (d.grid_w > 0) {
+    $('gridDir').innerHTML = `${t('idx.to_grid')} <strong>${d.grid_w} ${uW}</strong>`;
+  } else {
+    $('gridDir').innerHTML = `${t('idx.from_grid')} <strong>0 ${uW}</strong>`;
+  }
+  $('gridI').textContent = `${d.grid_i.toFixed(1)} ${uA}`;
+  const costPart = d.tariff_active ? ` • ~${d.today_cost.toFixed(2)}` : '';
+  $('gridToday').textContent = t('idx.today', { val: `${d.today_grid_kwh.toFixed(2)} ${uKwh}${costPart}` });
+
+  const maxTemp = Math.max(d.temp_ac, d.temp_dc);
+  $('tempMain').innerHTML = maxTemp + '<span class="unit">°C</span>';
+  $('tempTr').textContent = d.temp_tr + ' °C';$('outVTop').textContent = t('idx.output', { v: d.inverter_v.toFixed(0) });
+  if (d.chg_temp_valid) {
+    $('tempExtra').innerHTML = `${t('idx.charger')} <strong>${d.chg_rad_temp} °C</strong>`;
+  } else {
+    $('tempExtra').innerHTML = `DC: <strong>${d.temp_dc} °C</strong>`;
+  }
+
+  $('footStatus').textContent = d.valid ? t('idx.foot_ok') : t('idx.foot_err', { err: d.last_error });
+  $('footUpdated').textContent = t('idx.foot_upd', { time: new Date().toLocaleTimeString() });
 }
 
 async function refreshTelemetry() {
   try {
     const r = await fetch('/api/telemetry', { cache: 'no-store' });
     const d = await r.json();
-
-    if (d.hostname) document.title = 'Інвертор — ' + d.hostname;
-
-    $('dot').className = 'dot ' + (d.valid ? 'ok' : 'err');
-    if (d.valid) {
-      const [label, cls] = formatMode(d.work_state);
-      const dur = d.mode_dur_s >= 60 ? (' • ' + fmtDur(d.mode_dur_s)) : '';
-      $('modePill').textContent = label + dur;
-      $('modePill').className = 'pill ' + cls;
-    } else {
-      $('modePill').textContent = 'Немає звʼязку';
-      $('modePill').className = 'pill err';
-    }
-
-    renderAwayPill(d);
-    updateAlert(d);
-    updateSchedule(d);
-
-    if (d.bms_valid && d.bms_soc >= 0) {
-      $('battMain').innerHTML = d.bms_soc + '<span class="unit">%</span>';
-      $('socBarWrap').style.display = 'block';
-      $('socBar').style.width = Math.min(100, Math.max(0, d.bms_soc)) + '%';
-      $('socBar').style.background = d.bms_soc <= 20 ? 'var(--err)' : (d.bms_soc <= 40 ? 'var(--warn)' : 'var(--ok)');
-      $('battSub1').innerHTML = `Напруга: <strong>${d.battery_v.toFixed(1)} В</strong>`;
-      $('battSub2').innerHTML = battPowerLabel(d.battery_w);
-    } else {
-      $('battMain').innerHTML = d.battery_v.toFixed(1) + '<span class="unit">В</span>';
-      $('socBarWrap').style.display = 'none';
-      $('battSub1').innerHTML = battPowerLabel(d.battery_w);
-      $('battSub2').innerHTML = '';
-    }
-
-    const etaStr = d.est_eta
-      ? ' (до ' + new Date(d.est_eta * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) + ')'
-      : '';
-    if (d.est_dir < 0 && d.est_min >= 0) {
-      $('battEst').textContent = '~' + fmtDur(d.est_min * 60) + etaStr;
-    } else if (d.est_dir > 0 && d.est_min >= 0) {
-      $('battEst').textContent = 'До 100%: ~' + fmtDur(d.est_min * 60) + etaStr;
-    } else if (d.bms_soh > 0) {
-      $('battEst').textContent = 'SOH: ' + d.bms_soh + '%';
-    } else {
-      $('battEst').textContent = '';
-    }
-
-    $('loadMain').innerHTML = d.load_w + '<span class="unit">Вт</span>';
-    $('loadVa').textContent = d.load_va + ' ВА';
-    $('loadPct').textContent = d.load_pct + '%';
-    $('loadBar').style.width = Math.min(100, Math.max(0, d.load_pct)) + '%';
-    $('loadBar').style.background = d.load_pct >= 80 ? 'var(--err)' : (d.load_pct >= 60 ? 'var(--warn)' : 'var(--acc)');
-    $('loadToday').textContent = `Сьогодні: ${d.today_load_kwh.toFixed(2)} кВт·год`;
-
-    $('gridMain').innerHTML = d.grid_v.toFixed(1) + '<span class="unit">В</span>';
-    if (d.grid_w < 0) {
-      $('gridDir').innerHTML = `З мережі: <strong>${Math.abs(d.grid_w)} Вт</strong>`;
-    } else if (d.grid_w > 0) {
-      $('gridDir').innerHTML = `У мережу: <strong>${d.grid_w} Вт</strong>`;
-    } else {
-      $('gridDir').innerHTML = `З мережі: <strong>0 Вт</strong>`;
-    }
-    $('gridI').textContent = d.grid_i.toFixed(1) + ' А';
-    const costPart = d.tariff_active ? ` • ~${d.today_cost.toFixed(2)}` : '';
-    $('gridToday').textContent = `Сьогодні: ${d.today_grid_kwh.toFixed(2)} кВт·год${costPart}`;
-
-    const maxTemp = Math.max(d.temp_ac, d.temp_dc);
-    $('tempMain').innerHTML = maxTemp + '<span class="unit">°C</span>';
-    $('tempTr').textContent = d.temp_tr + ' °C';
-    $('outVTop').textContent = `Вихід: ${d.inverter_v.toFixed(0)} В`;
-    if (d.chg_temp_valid) {
-      $('tempExtra').innerHTML = `Зарядник: <strong>${d.chg_rad_temp} °C</strong>`;
-    } else {
-      $('tempExtra').innerHTML = `DC: <strong>${d.temp_dc} °C</strong>`;
-    }
-
-    $('footStatus').textContent = d.valid ? 'RS485 підключено' : ('Помилка RS485: ' + d.last_error);
-    $('footUpdated').textContent = 'Оновлено ' + new Date().toLocaleTimeString();
+    if (d.lang) I18N.sync(d.lang);
+    lastTelemetry = d;
+    renderTelemetry(d);
   } catch (_) {
-    $('dot').className = 'dot err';
-    $('modePill').textContent = 'Немає звʼязку';
-    $('modePill').className = 'pill err';
-    $('footStatus').textContent = 'Не вдалося зʼєднатися з ESP32';
+    $('dot').className = 'dot err';$('modePill').textContent = t('idx.no_conn');
+    $('modePill').className = 'pill err';$('footStatus').textContent = t('common.err_conn');
   }
 }
-
-let lastPoints = [];
 
 function drawChart() {
   const cv = $('histChart');
@@ -388,7 +397,7 @@ function drawChart() {
   ctx.scale(dpr, dpr);
   ctx.clearRect(0, 0, w, h);
 
-  const pad = { l: 38, r: 46, t: 12, b: 24 };
+  const pad = { l: 38, r: 48, t: 12, b: 24 };
   const pw = w - pad.l - pad.r;
   const ph = h - pad.t - pad.b;
 
@@ -399,6 +408,7 @@ function drawChart() {
 
   const maxW = Math.max(1000, ...lastPoints.map(p => p[2]), 500);
   const scaleW = Math.ceil(maxW / 500) * 500;
+  const uW = t('unit.w');
 
   for (let i = 0; i <= 4; i++) {
     const y = pad.t + (ph * i) / 4;
@@ -410,13 +420,13 @@ function drawChart() {
     ctx.textAlign = 'right';
     ctx.fillText((100 - i * 25) + '%', pad.l - 6, y + 4);
     ctx.textAlign = 'left';
-    ctx.fillText(Math.round(scaleW * (1 - i / 4)) +' Вт', w - pad.r + 6, y + 4);
+    ctx.fillText(`${Math.round(scaleW * (1 - i / 4))} ${uW}`, w - pad.r + 6, y + 4);
   }
 
   if (lastPoints.length < 2) {
     ctx.textAlign = 'center';
     ctx.fillStyle = '#94a3b8';
-    ctx.fillText('Збираємо точки графіка (крок 2 хв)...', w / 2, h / 2);
+    ctx.fillText(t('idx.hist_wait'), w / 2, h / 2);
     return;
   }
 
@@ -495,38 +505,54 @@ async function refreshHistory() {
   } catch (_) {}
 }
 
+function renderStats(d) {
+  if (!d) return;
+  const days = d.days || [];
+  const showCost = !!d.tariff_active;
+  const uKwh = t('unit.kwh');
+  const todayTag = t('common.today_tag');
+  $('costColHead').style.display = showCost ? '' : 'none';
+
+  if (!days.length) {
+    $('statsBody').innerHTML = `<tr><td colspan="${showCost ? 6 : 5}" style="color:var(--muted);">${t('common.no_data')}</td></tr>`;
+    return;
+  }
+  $('statsBody').innerHTML = days.slice(0, 14).map(row => `
+    <tr class="${row.today ? 'today' : ''}">
+      <td>${row.today ? `${row.date}${todayTag}` : row.date}</td>
+      <td class="num">${row.load_kwh.toFixed(2)} ${uKwh}</td>
+      <td class="num">${row.grid_kwh.toFixed(2)} ${uKwh}</td>
+      <td class="num">${row.dis_kwh.toFixed(2)} ${uKwh}</td>
+      <td class="num">${row.batt_min > 0 ? fmtDur(row.batt_min * 60) : '—'}</td>
+      ${showCost ? `<td class="num">${row.cost.toFixed(2)}</td>` : ''}
+    </tr>
+  `).join('');
+}
+
 async function refreshStats() {
   try {
     const r = await fetch('/api/stats', { cache: 'no-store' });
-    const d = await r.json();
-    const days = d.days || [];
-    const showCost = !!d.tariff_active;
-    $('costColHead').style.display = showCost ? '' : 'none';
-
-    if (!days.length) {
-      $('statsBody').innerHTML = `<tr><td colspan="${showCost ? 6 : 5}" style="color:var(--muted);">Даних ще немає</td></tr>`;
-      return;
-    }
-    $('statsBody').innerHTML = days.slice(0, 14).map(row => `
-      <tr class="${row.today ? 'today' : ''}">
-        <td>${row.today ? (row.date + ' (сьогодні)') : row.date}</td>
-        <td class="num">${row.load_kwh.toFixed(2)} кВт·год</td>
-        <td class="num">${row.grid_kwh.toFixed(2)} кВт·год</td>
-        <td class="num">${row.dis_kwh.toFixed(2)} кВт·год</td>
-        <td class="num">${row.batt_min > 0 ? fmtDur(row.batt_min * 60) : '—'}</td>
-        ${showCost ? `<td class="num">${row.cost.toFixed(2)}</td>` : ''}
-      </tr>
-    `).join('');
+    lastStatsData = await r.json();
+    renderStats(lastStatsData);
   } catch (_) {}
 }
 
+I18N.onChange(() => {
+  if (lastTelemetry) renderTelemetry(lastTelemetry);
+  drawChart();
+  if (lastStatsData) renderStats(lastStatsData);
+  if (schedOpen && lastSchedData) renderScheduleDetails(lastSchedData);
+});
+
 window.addEventListener('resize', drawChart);
-refreshTelemetry();
-setTimeout(refreshHistory, 200);
-setTimeout(refreshStats, 450);
-setInterval(refreshTelemetry, 2000);
-setInterval(refreshHistory, 30000);
-setInterval(refreshStats, 15000);
+I18N.ready.then(() => {
+  refreshTelemetry();
+  setTimeout(refreshHistory, 200);
+  setTimeout(refreshStats, 450);
+  setInterval(refreshTelemetry, 2000);
+  setInterval(refreshHistory, 30000);
+  setInterval(refreshStats, 15000);
+});
 </script>
 </body>
 </html>

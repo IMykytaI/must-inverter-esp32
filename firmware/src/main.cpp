@@ -72,7 +72,7 @@ static bool initWiFi(const AppSettings &cfg)
 
         Serial.println("[WiFi] Timeout -> Starting clean AP Fallback");
         apFallbackMode = true;
-        // Зупиняємо фонові сканування STA, щоб не рвати маяк SoftAP
+        // Stop background STA scans to avoid disrupting SoftAP beacon
         WiFi.setAutoReconnect(false);
         WiFi.disconnect(true, false);
         delay(100);
@@ -191,7 +191,7 @@ void loop()
     {
         dnsServer.processNextRequest();
 
-        // Якщо це fallback після блекауту і ніхто не підключений до AP 5 хв — пробуємо знову STA
+        // In fallback AP mode after outage, reboot to retry STA if idle for 5 min
         if (apFallbackMode)
         {
             if (WiFi.softAPgetStationNum() == 0)

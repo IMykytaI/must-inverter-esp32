@@ -7,6 +7,7 @@
 #include "settings_manager.h"
 #include "telegram_bot.h"
 #include "outage_schedule.h"
+#include "i18n.h"
 
 class MonitorWebServer
 {
@@ -52,7 +53,8 @@ private:
 
     bool requireAdmin();
     void sendGzipAsset(const char *contentType, const uint8_t *data, size_t len, const char *etag);
-
+    void sendJsonError(int code, I18n::StrId msgId);
+    void handleI18nJs();
     void handleCommonCss();
     void handleRoot();
     void handleDevPage();

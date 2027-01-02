@@ -49,6 +49,17 @@ void MonitorWebServer::sendGzipAsset(const char *contentType, const uint8_t *dat
     server_.send_P(200, contentType, reinterpret_cast<const char *>(data), len);
 }
 
+void MonitorWebServer::sendJsonError(int code, I18n::StrId msgId)
+{
+    const uint8_t langId = I18n::resolveLangId(settings_.get().lang);
+    JsonDocument doc;
+    doc["ok"] = false;
+    doc["error"] = I18n::str(langId, msgId);
+    String out;
+    serializeJson(doc, out);
+    server_.send(code, "application/json", out);
+}
+
 void MonitorWebServer::begin(bool apMode)
 {
     apMode_ = apMode;
@@ -58,6 +69,19 @@ void MonitorWebServer::begin(bool apMode)
 
     server_.on("/common.css", HTTP_GET, [this]()
                { handleCommonCss(); });
+    server_.on("/i18n.js", HTTP_GET, [this]()
+               { handleI18nJs(); });
+
+    for (size_t i = 0; i < WEB_I18N_ASSET_COUNT; ++i)
+    {
+        String route = "/i18n/";
+        route += WEB_I18N_ASSETS[i].code;
+        route += ".json";
+        server_.on(route, HTTP_GET, [this, i]()
+                   {
+          const WebI18nAsset &a = WEB_I18N_ASSETS[i];
+          sendGzipAsset("application/json; charset=utf-8", a.data, a.len, a.etag); });
+    }
     server_.on("/", HTTP_GET, [this]()
                { handleRoot(); });
     server_.on("/dev", HTTP_GET, [this]()
@@ -152,6 +176,11 @@ void MonitorWebServer::handleCommonCss()
     sendGzipAsset("text/css; charset=utf-8", ASSET_COMMON_CSS, ASSET_COMMON_CSS_LEN, ASSET_COMMON_CSS_ETAG);
 }
 
+void MonitorWebServer::handleI18nJs()
+{
+    sendGzipAsset("application/javascript; charset=utf-8", ASSET_I18N_JS, ASSET_I18N_JS_LEN, ASSET_I18N_JS_ETAG);
+}
+
 void MonitorWebServer::handleRoot()
 {
     sendGzipAsset("text/html; charset=utf-8", ASSET_INDEX_HTML, ASSET_INDEX_HTML_LEN, ASSET_INDEX_HTML_ETAG);
@@ -220,6 +249,16 @@ void MonitorWebServer::handleSettingsGet()
     doc["outage_region"] = cfg.outageRegion;
     doc["outage_queue"] = cfg.outageQueue;
     doc["outage_warn_min"] = cfg.outageWarnMin;
+    doc["lang"] = cfg.lang;
+    JsonArray langsArr = doc["langs"].to<JsonArray>();
+    for (size_t i = 0; i < I18n::LANG_COUNT; ++i)
+    {
+        const I18n::LangMeta &m = I18n::langMeta(static_cast<uint8_t>(i));
+        JsonObject lo = langsArr.add<JsonObject>();
+        lo["code"] = m.code;
+        lo["name"] = m.name;
+        lo["flag"] = m.flag;
+    }
 
     String out;
     serializeJson(doc, out);
@@ -235,7 +274,7 @@ void MonitorWebServer::handleSettingsPost()
     DeserializationError err = deserializeJson(doc, server_.arg("plain"));
     if (err)
     {
-        server_.send(400, "application/json", "{\"ok\":false,\"error\":\"Invalid JSON\"}");
+        sendJsonError(400, I18n::StrId::API_BAD_JSON);
         return;
     }
 
@@ -266,17 +305,17 @@ void MonitorWebServer::handleSettingsPost()
     {
         if (strcmp(curAdminPass, prev.adminPass) != 0)
         {
-            server_.send(403, "application/json", "{\"ok\":false,\"error\":\"Невірний поточний пароль\"}");
+            sendJsonError(403, I18n::StrId::API_BAD_CUR_PASS);
             return;
         }
         if (strlen(newAdminPass) < 4)
         {
-            server_.send(400, "application/json", "{\"ok\":false,\"error\":\"Новий пароль має містити мінімум 4 символи\"}");
+            sendJsonError(400, I18n::StrId::API_SHORT_PASS);
             return;
         }
         if (strcmp(newAdminPass, confAdminPass) != 0)
         {
-            server_.send(400, "application/json", "{\"ok\":false,\"error\":\"Нові паролі не збігаються\"}");
+            sendJsonError(400, I18n::StrId::API_PASS_MISMATCH);
             return;
         }
         strlcpy(next.adminPass, newAdminPass, sizeof(next.adminPass));
@@ -391,6 +430,9 @@ void MonitorWebServer::handleSettingsPost()
     }
     if (doc["outage_warn_min"].is<int>())
         next.outageWarnMin = static_cast<uint8_t>(doc["outage_warn_min"].as<int>());
+
+    if (doc["lang"].is<const char *>())
+        strlcpy(next.lang, doc["lang"].as<const char *>(), sizeof(next.lang));
 
     if (!settings_.save(next))
     {
@@ -527,7 +569,7 @@ void MonitorWebServer::handleTelegramTest()
     const AppSettings cfg = settings_.get();
     if (cfg.tgToken[0] == '\0' || !tgBot_.hasUsers())
     {
-        server_.send(400, "application/json", "{\"ok\":false,\"error\":\"Спочатку збережіть Bot Token і підключіть хоча б одного користувача\"}");
+        sendJsonError(400, I18n::StrId::API_TG_NEED_SETUP);
         return;
     }
     tgBot_.requestTestMessage();
@@ -549,7 +591,7 @@ void MonitorWebServer::handleTelegramInvitePost()
     const AppSettings cfg = settings_.get();
     if (cfg.tgToken[0] == '\0')
     {
-        server_.send(400, "application/json", "{\"ok\":false,\"error\":\"Спочатку збережіть Bot Token\"}");
+        sendJsonError(400, I18n::StrId::API_TG_NEED_TOKEN);
         return;
     }
 
@@ -637,7 +679,7 @@ void MonitorWebServer::handleTelegramUserDeletePost()
 
     if (!tgBot_.removeUserFromWeb(chatId))
     {
-        server_.send(404, "application/json", "{\"ok\":false,\"error\":\"Користувача не знайдено\"}");
+        sendJsonError(404, I18n::StrId::API_USER_NOT_FOUND);
         return;
     }
     server_.send(200, "application/json", "{\"ok\":true}");
@@ -708,7 +750,7 @@ void MonitorWebServer::handleOtaUpload()
             return;
         if (ghOtaRunning_.load())
         {
-            otaError_ = "Триває оновлення з GitHub";
+            otaError_ = I18n::str(cfg.lang, I18n::StrId::OTA_GH_RUNNING);
             return;
         }
         inverter_.setPaused(true);
@@ -875,10 +917,12 @@ void MonitorWebServer::handleOtaInfo()
     if (!requireAdmin())
         return;
 
+    const AppSettings cfg = settings_.get();
     JsonDocument doc;
     doc["version"] = Config::VERSION;
     doc["repo"] = Config::GITHUB_REPO;
-    doc["hostname"] = settings_.get().hostname;
+    doc["hostname"] = cfg.hostname;
+    doc["lang"] = cfg.lang;
     doc["can_rollback"] = Update.canRollBack();
     doc["ap_mode"] = apMode_;
     doc["wifi_connected"] = (WiFi.status() == WL_CONNECTED);
@@ -921,14 +965,14 @@ void MonitorWebServer::handleOtaGithubPost()
 
     if (apMode_ || WiFi.status() != WL_CONNECTED)
     {
-        server_.send(503, "application/json", "{\"ok\":false,\"error\":\"Немає підключення до Wi-Fi\"}");
+        sendJsonError(503, I18n::StrId::API_NO_WIFI);
         return;
     }
 
     JsonDocument doc;
     if (deserializeJson(doc, server_.arg("plain")) != DeserializationError::Ok)
     {
-        server_.send(400, "application/json", "{\"ok\":false,\"error\":\"Некоректний JSON\"}");
+        sendJsonError(400, I18n::StrId::API_BAD_JSON);
         return;
     }
 
@@ -938,19 +982,19 @@ void MonitorWebServer::handleOtaGithubPost()
 
     if (!isValidGithubAssetUrl(url))
     {
-        server_.send(400, "application/json", "{\"ok\":false,\"error\":\"Недозволений URL прошивки\"}");
+        sendJsonError(400, I18n::StrId::API_BAD_URL);
         return;
     }
 
     if (md5[0] != '\0' && !isValidMd5Hex(md5))
     {
-        server_.send(400, "application/json", "{\"ok\":false,\"error\":\"Некоректний формат MD5\"}");
+        sendJsonError(400, I18n::StrId::API_BAD_MD5);
         return;
     }
 
     if (ghOtaRunning_.exchange(true))
     {
-        server_.send(409, "application/json", "{\"ok\":false,\"error\":\"Оновлення вже виконується\"}");
+        sendJsonError(409, I18n::StrId::API_OTA_BUSY);
         return;
     }
 
@@ -958,7 +1002,7 @@ void MonitorWebServer::handleOtaGithubPost()
     if (!job)
     {
         ghOtaRunning_.store(false);
-        server_.send(500, "application/json", "{\"ok\":false,\"error\":\"Недостатньо памʼяті\"}");
+        sendJsonError(500, I18n::StrId::API_NO_MEM);
         return;
     }
 
@@ -967,7 +1011,8 @@ void MonitorWebServer::handleOtaGithubPost()
     strlcpy(job->tag, tag, sizeof(job->tag));
     strlcpy(job->md5, md5, sizeof(job->md5));
 
-    setGhOtaStatus(GhOtaPhase::Waiting, 0, 0, "Підготовка до завантаження...", job->tag);
+    const uint8_t langId = I18n::resolveLangId(settings_.get().lang);
+    setGhOtaStatus(GhOtaPhase::Waiting, 0, 0, I18n::str(langId, I18n::StrId::OTA_PREP), job->tag);
 
     const BaseType_t created = xTaskCreatePinnedToCore(
         ghOtaTaskEntry, "GhOtaTask", 8192, job, 1, nullptr, 1);
@@ -975,8 +1020,8 @@ void MonitorWebServer::handleOtaGithubPost()
     {
         free(job);
         ghOtaRunning_.store(false);
-        setGhOtaStatus(GhOtaPhase::Error, 0, 0, "Не вдалося запустити задачу оновлення");
-        server_.send(500, "application/json", "{\"ok\":false,\"error\":\"Помилка запуску задачі OTA\"}");
+        setGhOtaStatus(GhOtaPhase::Error, 0, 0, I18n::str(langId, I18n::StrId::OTA_TASK_FAIL));
+        sendJsonError(500, I18n::StrId::API_OTA_TASK_ERR);
         return;
     }
 
@@ -990,13 +1035,13 @@ void MonitorWebServer::handleOtaRollbackPost()
 
     if (ghOtaRunning_.load())
     {
-        server_.send(409, "application/json", "{\"ok\":false,\"error\":\"Триває інше оновлення\"}");
+        sendJsonError(409, I18n::StrId::API_OTA_OTHER_BUSY);
         return;
     }
 
     if (!Update.canRollBack())
     {
-        server_.send(400, "application/json", "{\"ok\":false,\"error\":\"Резервний слот прошивки недоступний\"}");
+        sendJsonError(400, I18n::StrId::API_RB_UNAVAIL);
         return;
     }
 
@@ -1007,7 +1052,7 @@ void MonitorWebServer::handleOtaRollbackPost()
     {
         inverter_.setPaused(false);
         tgBot_.setPaused(false);
-        server_.send(500, "application/json", "{\"ok\":false,\"error\":\"Не вдалося перемкнути слот\"}");
+        sendJsonError(500, I18n::StrId::API_RB_FAIL);
         return;
     }
 
@@ -1034,11 +1079,14 @@ void MonitorWebServer::ghOtaTaskEntry(void *param)
 
 void MonitorWebServer::runGithubOta(const char *url, const char *tag, const char *md5)
 {
+    using S = I18n::StrId;
+    const uint8_t langId = I18n::resolveLangId(settings_.get().lang);
+
     inverter_.setPaused(true);
     tgBot_.setPaused(true);
 
     // Wait for any active Telegram TLS request to finish before opening a new TLS socket
-    setGhOtaStatus(GhOtaPhase::Waiting, 0, 0, "Зупинка фонових служб...", tag);
+    setGhOtaStatus(GhOtaPhase::Waiting, 0, 0, I18n::str(langId, S::OTA_STOP_BG), tag);
     const uint32_t waitStart = millis();
     while (tgBot_.isBusy() && (millis() - waitStart) < 10000UL)
     {
@@ -1056,46 +1104,45 @@ void MonitorWebServer::runGithubOta(const char *url, const char *tag, const char
     http.setTimeout(20000);
     http.setUserAgent("must-inverter-esp32");
 
-    setGhOtaStatus(GhOtaPhase::Downloading, 0, 0, "Зʼєднання з GitHub...", tag);
+    setGhOtaStatus(GhOtaPhase::Downloading, 0, 0, I18n::str(langId, S::OTA_CONNECTING), tag);
 
     bool ok = false;
-    char errMsg[96] = "Невідома помилка оновлення";
+    char errMsg[96];
+    strlcpy(errMsg, I18n::str(langId, S::OTA_UNKNOWN_ERR), sizeof(errMsg));
 
     if (!http.begin(client, url))
     {
-        strlcpy(errMsg, "Не вдалося ініціалізувати HTTPS-зʼєднання", sizeof(errMsg));
+        strlcpy(errMsg, I18n::str(langId, S::OTA_HTTPS_INIT_ERR), sizeof(errMsg));
     }
     else
     {
         const int code = http.GET();
         if (code != HTTP_CODE_OK)
         {
-            snprintf(errMsg, sizeof(errMsg), "GitHub повернув HTTP %d", code);
+            snprintf(errMsg, sizeof(errMsg), I18n::str(langId, S::OTA_HTTP_ERR), code);
         }
         else
         {
             const int contentLen = http.getSize();
             if (contentLen < 65536)
             {
-                snprintf(errMsg, sizeof(errMsg), "Некоректний розмір файлу (%d Б)", contentLen);
+                snprintf(errMsg, sizeof(errMsg), I18n::str(langId, S::OTA_BAD_SIZE), contentLen);
             }
             else if (!Update.begin(static_cast<size_t>(contentLen), U_FLASH))
             {
-                snprintf(errMsg, sizeof(errMsg), "Update.begin: %s", Update.errorString());
+                snprintf(errMsg, sizeof(errMsg), I18n::str(langId, S::OTA_BEGIN_ERR), Update.errorString());
             }
             else
             {
                 if (md5 && md5[0] != '\0')
-                {
                     Update.setMD5(md5);
-                }
 
                 constexpr size_t BUF_SIZE = 2048;
                 uint8_t *buf = static_cast<uint8_t *>(malloc(BUF_SIZE));
                 if (!buf)
                 {
                     Update.abort();
-                    strlcpy(errMsg, "Недостатньо RAM для буфера OTA", sizeof(errMsg));
+                    strlcpy(errMsg, I18n::str(langId, S::OTA_RAM_ERR), sizeof(errMsg));
                 }
                 else
                 {
@@ -1106,7 +1153,7 @@ void MonitorWebServer::runGithubOta(const char *url, const char *tag, const char
                     uint32_t lastDataMs = millis();
                     bool writeFailed = false;
 
-                    setGhOtaStatus(GhOtaPhase::Downloading, 0, total, "Завантаження прошивки...", tag);
+                    setGhOtaStatus(GhOtaPhase::Downloading, 0, total, I18n::str(langId, S::OTA_DOWNLOADING), tag);
 
                     while (written < total)
                     {
@@ -1121,7 +1168,7 @@ void MonitorWebServer::runGithubOta(const char *url, const char *tag, const char
                             {
                                 if (Update.write(buf, static_cast<size_t>(n)) != static_cast<size_t>(n))
                                 {
-                                    snprintf(errMsg, sizeof(errMsg), "Помилка запису flash: %s", Update.errorString());
+                                    snprintf(errMsg, sizeof(errMsg), I18n::str(langId, S::OTA_FLASH_ERR), Update.errorString());
                                     writeFailed = true;
                                     break;
                                 }
@@ -1131,7 +1178,7 @@ void MonitorWebServer::runGithubOta(const char *url, const char *tag, const char
                                 if (millis() - lastUiUpdateMs >= 250UL || written == total)
                                 {
                                     lastUiUpdateMs = millis();
-                                    setGhOtaStatus(GhOtaPhase::Downloading, written, total, "Завантаження та запис...", tag);
+                                    setGhOtaStatus(GhOtaPhase::Downloading, written, total, I18n::str(langId, S::OTA_WRITING), tag);
                                     vTaskDelay(pdMS_TO_TICKS(1));
                                 }
                             }
@@ -1140,13 +1187,13 @@ void MonitorWebServer::runGithubOta(const char *url, const char *tag, const char
                         {
                             if (!http.connected() && stream->available() == 0)
                             {
-                                strlcpy(errMsg, "Зʼєднання з GitHub обірвалося", sizeof(errMsg));
+                                strlcpy(errMsg, I18n::str(langId, S::OTA_CONN_DROP), sizeof(errMsg));
                                 writeFailed = true;
                                 break;
                             }
                             if (millis() - lastDataMs > 15000UL)
                             {
-                                strlcpy(errMsg, "Таймаут завантаження з GitHub", sizeof(errMsg));
+                                strlcpy(errMsg, I18n::str(langId, S::OTA_TIMEOUT), sizeof(errMsg));
                                 writeFailed = true;
                                 break;
                             }
@@ -1159,13 +1206,9 @@ void MonitorWebServer::runGithubOta(const char *url, const char *tag, const char
                     if (!writeFailed && written == total)
                     {
                         if (Update.end(false))
-                        {
                             ok = true;
-                        }
                         else
-                        {
-                            snprintf(errMsg, sizeof(errMsg), "Перевірка прошивки: %s", Update.errorString());
-                        }
+                            snprintf(errMsg, sizeof(errMsg), I18n::str(langId, S::OTA_VERIFY_ERR), Update.errorString());
                     }
                     else if (Update.isRunning())
                     {
@@ -1181,7 +1224,7 @@ void MonitorWebServer::runGithubOta(const char *url, const char *tag, const char
     if (ok)
     {
         setGhOtaStatus(GhOtaPhase::Rebooting, ghOtaStatus_.total, ghOtaStatus_.total,
-                       "Оновлено! Перезавантаження ESP32...", tag);
+                       I18n::str(langId, S::OTA_DONE_REBOOT), tag);
         vTaskDelay(pdMS_TO_TICKS(1500));
         ESP.restart();
     }
@@ -1277,14 +1320,16 @@ void MonitorWebServer::handleTelemetry()
     doc["exc_code"] = t.lastExceptionCode;
     doc["last_rx_hex"] = t.lastRxHex;
 
+    const AppSettings cfg = settings_.get();
     doc["rssi"] = (WiFi.status() == WL_CONNECTED) ? WiFi.RSSI() : 0;
-    doc["hostname"] = settings_.get().hostname;
+    doc["hostname"] = cfg.hostname;
+    doc["lang"] = cfg.lang;
     doc["fw_version"] = Config::VERSION;
     doc["uptime_s"] = millis() / 1000;
     doc["free_heap"] = ESP.getFreeHeap();
 
-    const AppSettings cfg = settings_.get();
     const OutageSummary sched = outage_.getSummary(cfg);
+
     doc["outage_enabled"] = sched.enabled;
     doc["outage_valid"] = sched.valid;
     doc["outage_off_now"] = sched.scheduledOffNow;

@@ -2,6 +2,7 @@
 #include "config.h"
 #include <Preferences.h>
 #include <math.h>
+#include "i18n.h"
 
 namespace
 {
@@ -59,7 +60,7 @@ void SettingsManager::sanitize(AppSettings &cfg)
         {
             char c = cfg.hostname[i];
             if (c == '.' && w > 0)
-                break; // Відсікаємо ".local", якщо ввели разом із доменом
+                break; // Strip ".local" suffix if entered
             if (c >= 'A' && c <= 'Z')
                 c = static_cast<char>(c - 'A' + 'a');
             if (c == '_' || c == ' ')
@@ -129,6 +130,9 @@ void SettingsManager::sanitize(AppSettings &cfg)
     }
     if (cfg.outageWarnMin > 60)
         cfg.outageWarnMin = 15;
+
+    if (!I18n::isSupported(cfg.lang))
+        strlcpy(cfg.lang, I18n::DEFAULT_LANG_CODE, sizeof(cfg.lang));
 }
 
 void SettingsManager::begin()
@@ -179,6 +183,8 @@ void SettingsManager::begin()
         strlcpy(loaded.outageRegion, prefs.getString("out_reg", "").c_str(), sizeof(loaded.outageRegion));
         strlcpy(loaded.outageQueue, prefs.getString("out_q", "1.1").c_str(), sizeof(loaded.outageQueue));
         loaded.outageWarnMin = prefs.getUChar("out_wm", loaded.outageWarnMin);
+        if (prefs.isKey("lang"))
+            strlcpy(loaded.lang, prefs.getString("lang", I18n::DEFAULT_LANG_CODE).c_str(), sizeof(loaded.lang));
         prefs.end();
     }
 
@@ -237,12 +243,13 @@ bool SettingsManager::save(const AppSettings &next)
     const bool diffOutReg = strcmp(clean.outageRegion, prev.outageRegion) != 0;
     const bool diffOutQ = strcmp(clean.outageQueue, prev.outageQueue) != 0;
     const bool diffOutWm = clean.outageWarnMin != prev.outageWarnMin;
+    const bool diffLang = strcmp(clean.lang, prev.lang) != 0;
 
     const bool anyChange = diffWifiSsid || diffWifiPass || diffAdmPass || diffHost || diffNtp ||
                            diffSlave || diffBaud || diffBattWh || diffResSoc ||
                            diffTarDay || diffTarNgt || diffTgEn || diffTgTok ||
                            diffTgCid || diffTgS1 || diffTgS2 || diffTgQs || diffTgQe ||
-                           diffAwayEn || diffAwayAu || diffAwayW || diffAwayM || diffAwayFw || diffAwayFm || diffAwayPr || diffOutReg || diffOutQ || diffOutWm;
+                           diffAwayEn || diffAwayAu || diffAwayW || diffAwayM || diffAwayFw || diffAwayFm || diffAwayPr || diffOutReg || diffOutQ || diffOutWm || diffLang;
 
     if (!anyChange)
     {
@@ -313,6 +320,8 @@ bool SettingsManager::save(const AppSettings &next)
     if (diffOutWm)
         prefs.putUChar("out_wm", clean.outageWarnMin);
 
+    if (diffLang)
+        prefs.putString("lang", clean.lang);
     prefs.end();
 
     if (xSemaphoreTake(mutex_, pdMS_TO_TICKS(200)) == pdTRUE)
